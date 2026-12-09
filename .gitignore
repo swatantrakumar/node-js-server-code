@@ -6,3 +6,8 @@ dist/
 # Environment variables
 .env
 prod/
+
+# Logs
+*.log
+combined*.log
+error*.log

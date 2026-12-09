@@ -8,7 +8,7 @@ const commonUtil = new CommonUtils();
 class DownloadController {
     static excelExport = async (req, res) => {
         try {
-            let kvp = req.body;
+            const kvp = req.body;
             let byteArray = null;
             try {
                 byteArray = await printReportHandler.createReport(commonUtil.getValueFromJSONObject(kvp,"kvp.key3"),kvp);
@@ -20,7 +20,9 @@ class DownloadController {
             res.send(byteArray);
         } catch (e) {
             console.error(e.stack);
-            return null;
+            if (!res.headersSent) {
+                res.status(500).send({ error: 'Failed to generate Excel report' });
+            }
         }
     }
 }

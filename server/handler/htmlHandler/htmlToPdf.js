@@ -1,51 +1,95 @@
 const puppeteer = require('puppeteer');
 
+let sharedBrowser = null;
+let browserLaunchPromise = null;
+
 class HtmlToPdf {
     constructor() {
         
     }
 
-    async createAnySizePdfFromHtmlDynamicMultipleHeaderFooters(htmlContent, pdfEvents, pdfProperties) {
-        const browser = await puppeteer.launch();
-        const page = await browser.newPage();
-    
-        // Set PDF properties if needed
-        if (pdfProperties) {
-            await page.pdf({ 
-                format: pdfProperties.format || 'A4',
-                margin: pdfProperties.margin || { top: 10, bottom: 10, left: 10, right: 10 }
+    static async getBrowser() {
+        if (sharedBrowser && sharedBrowser.connected) {
+            return sharedBrowser;
+        }
+        if (!browserLaunchPromise) {
+            browserLaunchPromise = puppeteer.launch({
+                headless: true,
+                args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+            }).then((browser) => {
+                sharedBrowser = browser;
+                browser.on('disconnected', () => {
+                    if (sharedBrowser === browser) {
+                        sharedBrowser = null;
+                    }
+                });
+                return browser;
+            }).finally(() => {
+                browserLaunchPromise = null;
             });
         }
-    
-        // Add dynamic headers and footers
-        for (const pdfEvent of pdfEvents) {
-            if (pdfEvent.enabled && pdfEvent.location) {
-                if (pdfEvent.location.toLowerCase() === 'header' && (pdfEvent.url || pdfEvent.table)) {
-                    await this.insertHeader(page, pdfEvent);
-                } else if (pdfEvent.location.toLowerCase() === 'footer' && (pdfEvent.url || pdfEvent.table)) {
-                    await this.insertFooter(page, pdfEvent);
+        return browserLaunchPromise;
+    }
+
+    static async closeSharedBrowser() {
+        if (sharedBrowser) {
+            const toClose = sharedBrowser;
+            sharedBrowser = null;
+            await toClose.close().catch(() => {});
+        }
+    }
+
+    async createAnySizePdfFromHtmlDynamicMultipleHeaderFooters(htmlContent, pdfEvents, pdfProperties) {
+        let page = null;
+        try {
+            const browser = await HtmlToPdf.getBrowser();
+            page = await browser.newPage();
+
+            // Set the content for the page
+            await page.setContent(htmlContent);
+
+            // Add dynamic headers and footers
+            if (Array.isArray(pdfEvents)) {
+                for (const pdfEvent of pdfEvents) {
+                    if (pdfEvent.enabled && pdfEvent.location) {
+                        if (pdfEvent.location.toLowerCase() === 'header' && (pdfEvent.url || pdfEvent.table)) {
+                            await this.insertHeader(page, pdfEvent);
+                        } else if (pdfEvent.location.toLowerCase() === 'footer' && (pdfEvent.url || pdfEvent.table)) {
+                            await this.insertFooter(page, pdfEvent);
+                        }
+                    }
                 }
             }
-        }
-    
-        // Set the content for the page
-        await page.setContent(htmlContent);
-    
-        // Create the PDF
-        const pdfBuffer = await page.pdf();
-    
-        await browser.close();
-    
-        // Handle watermark and signatures
-        for (const pdfEvent of pdfEvents) {
-            if (pdfEvent.eventType.toLowerCase() === 'watermark') {
-                // Implement watermark logic here, if needed
-            } else if (pdfEvent.eventType.toLowerCase() === 'sign') {
-                // Implement digital signature logic here, if needed
+
+            // Create the PDF (apply pdfProperties if provided)
+            const pdfBuffer = await page.pdf(
+                pdfProperties
+                    ? {
+                        format: pdfProperties.format || pdfProperties.pdfSize || 'A4',
+                        margin: pdfProperties.margin || { top: 10, bottom: 10, left: 10, right: 10 },
+                        landscape: Boolean(pdfProperties.landscape)
+                    }
+                    : undefined
+            );
+
+            // Handle watermark and signatures
+            if (Array.isArray(pdfEvents)) {
+                for (const pdfEvent of pdfEvents) {
+                    if (pdfEvent.eventType?.toLowerCase() === 'watermark') {
+                        // Implement watermark logic here, if needed
+                    } else if (pdfEvent.eventType?.toLowerCase() === 'sign') {
+                        // Implement digital signature logic here, if needed
+                    }
+                }
+            }
+
+            return pdfBuffer; // Return the final PDF buffer
+        } finally {
+            // Always close per-request page; shared browser is reused and closed on shutdown
+            if (page) {
+                await page.close().catch(() => {});
             }
         }
-    
-        return pdfBuffer; // Return the final PDF buffer
     }
     
     // Insert Header

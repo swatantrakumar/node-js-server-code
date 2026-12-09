@@ -1,6 +1,6 @@
-const path = require('path');
+const path = require('node:path');
 const mongoose = require('mongoose');
-const { pathToFileURL } = require('url');
+const { pathToFileURL } = require('node:url');
 const Config = require('../enum/config');
 const ClientConfiguration = require('../model/generic/clientConfiguration');
 const ExportConfiguration = require('../model/generic/exportConfiguration');
@@ -16,6 +16,7 @@ class CacheService {
     constructor() {
         if (!CacheService.instance) {
             this.cache = new Map();
+            this.cacheTimers = new Map();
             this.pojoMap = new Map();
             this.fieldMap = new Map();
             this.userIdWithAppRoleIds = new Map();
@@ -30,46 +31,63 @@ class CacheService {
             // For Central-Environment..
             this.fieldEnricherPropertiesMapForCentral = new Map();
             CacheService.instance = this;
-          }
-      
-          return CacheService.instance;
-    //   this.cache = new Map();
-    //   this.pojoMap = new Map();
+        }
 
-    //   // Bind methods to the instance
-    //     this.getPojoFromCollection = this.getPojoFromCollection.bind(this);
-    //     this.preparePojoMap = this.preparePojoMap.bind(this);
+        return CacheService.instance;
     }
-  
+
     set(key, value, ttl = 3600) {
-      const now = Date.now();
-      const expiry = now + ttl * 1000;
-      this.cache.set(key, { value, expiry });
-      setTimeout(() => this.cache.delete(key), ttl * 1000);
+        const existingTimer = this.cacheTimers.get(key);
+        if (existingTimer) {
+            clearTimeout(existingTimer);
+            this.cacheTimers.delete(key);
+        }
+
+        const now = Date.now();
+        const expiry = now + ttl * 1000;
+        this.cache.set(key, { value, expiry });
+
+        if (ttl > 0) {
+            const timer = setTimeout(() => {
+                this.cache.delete(key);
+                this.cacheTimers.delete(key);
+            }, ttl * 1000);
+            timer.unref?.();
+            this.cacheTimers.set(key, timer);
+        }
     }
-  
+
     get(key) {
-      const now = Date.now();
-      const cachedItem = this.cache.get(key);
-  
-      if (!cachedItem) {
-        return null;
-      }
-  
-      if (now > cachedItem.expiry) {
-        this.cache.delete(key);
-        return null;
-      }
-  
-      return cachedItem.value;
+        const now = Date.now();
+        const cachedItem = this.cache.get(key);
+
+        if (!cachedItem) {
+            return null;
+        }
+
+        if (now > cachedItem.expiry) {
+            this.delete(key);
+            return null;
+        }
+
+        return cachedItem.value;
     }
-  
+
     delete(key) {
-      this.cache.delete(key);
+        const existingTimer = this.cacheTimers.get(key);
+        if (existingTimer) {
+            clearTimeout(existingTimer);
+            this.cacheTimers.delete(key);
+        }
+        this.cache.delete(key);
     }
-  
+
     clear() {
-      this.cache.clear();
+        for (const timer of this.cacheTimers.values()) {
+            clearTimeout(timer);
+        }
+        this.cacheTimers.clear();
+        this.cache.clear();
     }
     async cacheStaticData(){
       await this.preparePojoMap();
@@ -84,27 +102,28 @@ class CacheService {
                 const now = Date.now();
                 const ttl = 3600
                 const expiry = now + ttl * 1000;
-                collection.forEach(pojo => {
-                  const aliases = [];
-                  aliases.push(pojo.name.toLowerCase());
-                    const name =pojo.get('name').toLowerCase();
+                for (const pojo of collection) {
+                    const aliases = [];
+                    const rawName = pojo.get('name') ?? pojo.name;
+                    const name = rawName ? rawName.toLowerCase() : '';
                     if(name){
+                        aliases.push(name);
                         this.pojoMap.set(name, {pojo,expiry});
                     }
-                    if(pojo && pojo.aliasNames && pojo.aliasNames.length > 0){
-                        pojo.aliasNames.forEach(colName => {
+                    if(pojo?.aliasNames?.length > 0){
+                        for (const colName of pojo.aliasNames) {
                             this.pojoMap.set(colName,{pojo,expiry});
                             aliases.push(colName.toLowerCase());
-                        });
+                        }
                     }   
-                    if (pojo.listOfVariables && pojo.listOfVariables.length > 0) {
-                      pojo.listOfVariables.forEach(variable => {
-                          aliases.forEach(alias => {
-                              this.fieldMap.set(alias + "_" + variable.key, variable.type);
-                          });
-                      });
+                    if (pojo?.listOfVariables?.length > 0) {
+                        for (const variable of pojo.listOfVariables) {
+                            for (const alias of aliases) {
+                                this.fieldMap.set(`${alias}_${variable.key}`, variable.type);
+                            }
+                        }
                     }                 
-                });
+                }
                 console.log("Pojo master Prepared !!!");
             }
         } catch (error) {
@@ -115,11 +134,8 @@ class CacheService {
     }
 
     getPojoFromCollection(collectionName) {
-        const collection = this.pojoMap.get(collectionName)?.pojo;
-        if (!collection) {
-            return null;
-        }
-        return collection;
+        if (!collectionName) return null;
+        return this.pojoMap.get(collectionName)?.pojo ?? null;
     }
     async getModel(collectionName) {
       let collection = this.getPojoFromCollection(collectionName);
@@ -175,22 +191,19 @@ class CacheService {
       return schema;
     }
     getModulePath(colName){
-      let modulePath = null;
       const pojo = this.getPojoFromCollection(colName);
-      if(pojo && pojo.class_name){
-          modulePath = pojo?.class_name;
-      }
-      return modulePath;
+      return pojo?.class_name ?? null;
     }
     getFieldMap() {
       return this.fieldMap;
     }
     async prepareExportConfiguration() {
       const exportConfigurationList = await ExportConfiguration.find({}).exec();
-      if(exportConfigurationList && Array.isArray(exportConfigurationList) && exportConfigurationList.length > 0){
-          exportConfigurationList.forEach(config => {
-              this.export_configuration.set(config.name == null ? config.collectionName.toUpperCase():config.name.toUpperCase(),config);
-          });
+      if(Array.isArray(exportConfigurationList) && exportConfigurationList.length > 0){
+          for (const config of exportConfigurationList) {
+              const key = config.name == null ? config.collectionName.toUpperCase() : config.name.toUpperCase();
+              this.export_configuration.set(key, config);
+          }
           console.log("ExportConfiguration List Cached...");
       }else{
         console.log("ExportConfiguration List not exists...");
@@ -198,10 +211,10 @@ class CacheService {
     }
     async prepareClientConfiguration(){
       const clientConfigurationList = await ClientConfiguration.find({}).exec();
-        if (clientConfigurationList && Array.isArray(clientConfigurationList) && clientConfigurationList.length > 0) {
-            clientConfigurationList.forEach((config) => {
+        if (Array.isArray(clientConfigurationList) && clientConfigurationList.length > 0) {
+            for (const config of clientConfigurationList) {
                 this.clientConfigurations.set(config.refCode, config);
-            });
+            }
             console.log("ClientConfiguration List Cached..");
         }else{
           console.log("ClientConfiguration List not exists..");
@@ -209,10 +222,10 @@ class CacheService {
     }
     async prepareApplicationProperties(){
       const applicationPropertiesList = await ApplicationProperties.find({}).exec();
-        if (applicationPropertiesList && Array.isArray(applicationPropertiesList) && applicationPropertiesList.length > 0) {
-            applicationPropertiesList.forEach((obj) => {
+        if (Array.isArray(applicationPropertiesList) && applicationPropertiesList.length > 0) {
+            for (const obj of applicationPropertiesList) {
                 this.application_properties.set(obj.key, obj.value);
-            });
+            }
             console.log("applicationProperties List Cached..");
         }else{
           console.log("applicationProperties List not exists..");
@@ -220,22 +233,25 @@ class CacheService {
     }
     
     retriveAsStringList(col) {
-      const colLowerCase = col.toLowerCase();
-      if (this.pojoMap.get(colLowerCase) != null) return this.pojoMap.get(colLowerCase).pick_as_string;
-      return false;
+      if (!col) return false;
+      const pojo = this.getPojoFromCollection(col.toLowerCase());
+      return pojo?.pick_as_string ?? false;
     }
     getConfiguration(refCode, type) {
-      return this.clientConfigurations != null && this.clientConfigurations[refCode] != null && this.clientConfigurations[refCode].settings != null ? this.clientConfigurations[refCode].settings[type] : null;
+      const config = this.clientConfigurations?.get(refCode);
+      const settings = config?.settings;
+      if (!settings) return null;
+      return settings instanceof Map ? (settings.get(type) ?? null) : (settings[type] ?? null);
     }
     
     populateUserJsonInStaticDataCache(user){
-        const fieldsToBeTakenForUser =["name","email","code","mobile1","branch"];
+        const fieldsToBeTakenForUser = ["name","email","code","mobile1","branch"];
         const userJson = JSON.parse(JSON.stringify(user));
         const newUser = {};
-        fieldsToBeTakenForUser.forEach(field=>{
-            commonUtil.populateFieldFromTo(userJson,newUser,field);
-        });
-        this.activeUserJSONMap.set(user.email.toLowerCase(),newUser);
+        for (const field of fieldsToBeTakenForUser) {
+            commonUtil.populateFieldFromTo(userJson, newUser, field);
+        }
+        this.activeUserJSONMap.set(user.email.toLowerCase(), newUser);
     }
     getActiveUserJSONMap() {
       return this.activeUserJSONMap;
@@ -243,24 +259,20 @@ class CacheService {
     getPojoScope(col) {
       const colLowerCase = col.toLowerCase();
       const pojoMaster = this.getPojoFromCollection(colLowerCase);
-      if(pojoMaster && pojoMaster?.scope){
-        return pojoMaster?.scope
-      }else{
-        return '';
-      }
+      return pojoMaster?.scope ?? '';
     }
     getPrimaryKeysForPojo(name){
       const pojoMaster = this.getPojoFromCollection(name);
-      if(pojoMaster.primaryKeys && Array.isArray(pojoMaster.primaryKeys) && pojoMaster.primaryKeys.length > 0){
+      if(Array.isArray(pojoMaster?.primaryKeys) && pojoMaster.primaryKeys.length > 0){
           return pojoMaster.primaryKeys;
       }
       return null;
     }
     getSeriesMethod(refCode, pojo){
       try {
-          if (this.clientConfigurations && this.clientConfigurations.get(refCode) && this.clientConfigurations.get(refCode).series_methods) {
-              const seriesMethod = this.clientConfigurations.get(refCode).series_methods.filter(exportedFileName => exportedFileName.applicable_pojos.includes(pojo)).shift();
-              return seriesMethod;
+          const clientConfig = this.clientConfigurations?.get(refCode);
+          if (clientConfig?.series_methods) {
+              return clientConfig.series_methods.find(exportedFileName => exportedFileName.applicable_pojos?.includes(pojo)) ?? null;
           }
       }catch (e){
           console.log("Error while fetching pdf name pattern");
@@ -268,11 +280,7 @@ class CacheService {
       return null;
     }
     async getApplicationProperties(key) {
-        if(this.application_properties.has(key)){
-          return this.application_properties.get(key);
-        }else{
-          return null;
-        }      
+        return this.application_properties.get(key) ?? null;
     }
     
   }

@@ -1,28 +1,32 @@
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+
+function resolveSafePath(baseDir, targetPath) {
+    const resolvedBase = path.resolve(baseDir);
+    const resolvedTarget = path.resolve(resolvedBase, targetPath);
+    const relative = path.relative(resolvedBase, resolvedTarget);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+        throw new Error('Invalid file path: path traversal detected');
+    }
+    return resolvedTarget;
+}
 
 class LocalStorageFileHandler {
     async saveFileToStorage(bucketName, ud) {
         const result = {};
     
         try {
-            const { fileName, fileData, innerBucketPath } = ud;
-    
-            // Ensure the folder path exists
-            const folderPath = path.dirname(innerBucketPath);
-            if (await this.createFolderPath(folderPath)) {
-                // Create full path to save the file
-                const fullPath = path.join(innerBucketPath);
-                // Remove the data URL part (if present)
-                const base64Data = fileData.replace(/^data:.+;base64,/, '');
+            const { fileData, innerBucketPath } = ud;
+            const fullPath = resolveSafePath(process.cwd(), innerBucketPath);
+            const folderPath = path.dirname(fullPath);
 
-                // Convert Base64 to binary and then to a buffer
+            if (await this.createFolderPath(folderPath)) {
+                const base64Data = fileData.replace(/^data:.+;base64,/, '');
                 const binaryData = Buffer.from(base64Data, 'base64');
                 
-                // Write file to local storage
-                fs.writeFileSync(fullPath, binaryData);
+                await fsp.writeFile(fullPath, binaryData);
     
-                // Optionally, return a success message or file info
                 result.success = 'File uploaded successfully';
                 result.path = fullPath;
             } else {
@@ -37,11 +41,7 @@ class LocalStorageFileHandler {
     }
     async createFolderPath(folderPath) {
         try {
-            // Check if the folder exists
-            if (!fs.existsSync(folderPath)) {
-                // Create the folder recursively if it does not exist
-                fs.mkdirSync(folderPath, { recursive: true });
-            }
+            await fsp.mkdir(folderPath, { recursive: true });
             return true;
         } catch (error) {
             console.error('Error creating folder path:', error.message);
@@ -50,17 +50,12 @@ class LocalStorageFileHandler {
     }
     getFileBytes(bucket, key) {
         try {
-            // Build the full file path using the bucket and key
-            const filePath = path.join(bucket, key);
-    
-            // Read the file synchronously into a buffer
-            const fileContent = fs.readFileSync(filePath);
-    
-            // Return the file content as a byte array (Buffer in Node.js)
-            return fileContent;
+            const baseRoot = path.resolve(process.cwd(), bucket);
+            const filePath = resolveSafePath(baseRoot, key);
+            return fs.readFileSync(filePath);
         } catch (error) {
             console.error('Error reading file:', error);
-            return null; // Return null or throw an error, depending on your use case
+            return null;
         }
     }
     

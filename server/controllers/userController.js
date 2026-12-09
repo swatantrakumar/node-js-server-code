@@ -1,6 +1,6 @@
+const { performance } = require("node:perf_hooks");
 const PermissionHandler = require("../handler/permissionHandler");
 const UserPermissionHandler = require("../handler/userPermissionHandler");
-const User = require("../model/auth/user");
 
 const userPermissionHandler = new UserPermissionHandler();
 const permissionHandler = new PermissionHandler();
@@ -8,15 +8,17 @@ const permissionHandler = new PermissionHandler();
 class UserController {
 
     static validateUser = async (req, res) =>  { 
-        console.time('getPermission');        
+        const startTime = performance.now();
         const result = {};      
         const roleName = req.params.roleName;         
-        const user = await userPermissionHandler.getApplicationUser(req); 
         try {
+            const user = await userPermissionHandler.getApplicationUser(req); 
             await permissionHandler.getPermissionLists(user,result,roleName);
-            user['chart'] = permissionHandler.getMongoPermission();
+            if (user) {
+                user['chart'] = permissionHandler.getMongoPermission();
+            }
             result['user'] = user;
-            console.timeEnd('getPermission');
+            console.log(`getPermission: ${(performance.now() - startTime).toFixed(2)}ms`);
             res.send(result); 
         } catch (error) {
             console.error("validateUser error:", error);

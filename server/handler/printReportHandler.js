@@ -163,7 +163,7 @@ class PrintReportHandler {
                 console.log("Error while fetching class by colName {}", colName);
             }
             let tab = commonUtil.getValueFromJSONObject(object, "kvp.tab");
-            let applicationUser = userPermissionHandler.getApplicationUser(object);
+            let applicationUser = await userPermissionHandler.getApplicationUser(object);
             let criteriaList = [];
             retrievalQueryHandler.enrichQueryWithDefaultCriteria(applicationUser, tab, criteriaList, keyValuePair);
             queryHandler.enrichQuery(tab, keyValuePair, criteriaList);
@@ -291,15 +291,18 @@ class PrintReportHandler {
     createCellInRow(column, row, fieldType, fieldValue,style){
         let value = fieldValue;
         switch (fieldType) {            
-            case "number", "double", "int":
+            case "number":
+            case "double":
+            case "int":
                 value = commonUtil.getDecimalAmount(fieldValue);
                 break;
-            case "daterange", "date":
-                const date = value;
+            case "daterange":
+            case "date":
+                let date = value;
                 if(date && date.endsWith("T00:00:00.000Z")){
                     date = date.substring(0,10);
                 }
-                if(date.length == 10){
+                if(date?.length == 10){
                     value = commonUtil.getDate(date);
                 }else {
                     value = commonUtil.convertJsonStringToDate(fieldValue);

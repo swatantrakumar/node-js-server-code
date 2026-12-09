@@ -1,4 +1,5 @@
-const {ObjectId} = require('mongodb');
+const mongoose = require('mongoose');
+const { ObjectId } = mongoose.Types;
 const cacheService  = require('../cache/cacheService');
 const CommonUtils = require('../utils/commonUtils');
 const Config = require('../enum/config');
@@ -21,8 +22,11 @@ class InComingDataHandler {
     updateCreatorUpdaterInfoInJson(result, jsonObject, user){
         try {
             if(user){
-                if(cacheService.getActiveUserJSONMap().get(user.email.toLowerCase())) jsonObject.set("requesting_user",cacheService.getActiveUserJSONMap().get(user.email.toLowerCase()));
-                if (!jsonObject.hasOwnProperty("createdBy")) {
+                const activeUser = cacheService.getActiveUserJSONMap().get(user.email.toLowerCase());
+                if (activeUser) {
+                    jsonObject.requesting_user = activeUser;
+                }
+                if (!Object.hasOwn(jsonObject, "createdBy")) {
                     jsonObject.createdBy = user.email;
                     jsonObject.createdByName = user.name;
                     jsonObject.createdDate = commonUtil.getJsonAcceptableDate(new Date());
@@ -33,18 +37,14 @@ class InComingDataHandler {
                     jsonObject.updatedDate = commonUtil.getJsonAcceptableDate(new Date());
                 }
                 if (jsonObject.refCode == null || jsonObject.refCode == "") {
-                    if(user.refCode){
-                        jsonObject.refCode = user.refCode;
-                    }else{
-                        jsonObject.refCode = Config.DEFAULT_REFCODE;
-                    }
+                    jsonObject.refCode = user.refCode || Config.DEFAULT_REFCODE;
                 }
             } else {
                 result.set("error", "Unable to authenticate requesting user, Access Denied !!!");
                 return true;
             }
         } catch (e) {
-            console.error(e.stack());
+            console.error(e.stack);
         }
         return false;
     }
@@ -68,9 +68,10 @@ class InComingDataHandler {
             if (!object?.refCode) {
                 object.refCode = Config.DEFAULT_REFCODE;
             }
-
         } catch (e) {
-            object.put("refCode", Config.DEFAULT_REFCODE);
+            if (object && typeof object === 'object') {
+                object.refCode = Config.DEFAULT_REFCODE;
+            }
         }
     }
     async enrichOjectAndSave(result, coll, jsonObject, clazz){
@@ -79,48 +80,6 @@ class InComingDataHandler {
         let data;
         if (!await this.isDuplicate(clazz, coll, jsonObject, result)) {
             switch (coll) {               
-                case "holiday_calendar":
-                    key =  await this.updateSerialEnrichObjectAndSave(clazz, coll, jsonObject);
-                    staticDataCache.prepareHolidayCalendar();
-                    break;
-                case "compare_modules":
-                     key = moveModules(coll, jsonObject, clazz,"compare",false);
-                    break;
-                case "move_modules":
-                    key = moveModules(coll, jsonObject, clazz,"direct",false);
-                    break;
-                case "compare_env_modules":
-                    key = moveModules(coll, jsonObject, clazz,"compare",true);
-                    break;
-                case "move_env_modules":
-                    key = moveModules(coll, jsonObject, clazz,"direct",true);
-                    break;
-                case "schedule_event":
-                    const externalSystemConnections = null;
-                    externalSystemConnections = serverCallHandler.getExternalSystemConnections("SchedulerAccountCreateSchedule");
-                    if(externalSystemConnections != null){
-                        const authUser = serverCallHandler.getAuthResponse("SchedulerAccountSignIn");
-                        const token = "";
-                        if (!authUser.getToken().isEmpty()) {
-                            token = authUser.getToken();
-                            const respEntity = restTemplateUtility.getObjectResponseEntity(gson.fromJson(jsonObject.toString(), Object.class), restTemplateUtility.createBearerRequest(token), externalSystemConnections.getHostname() + externalSystemConnections.getEndPoint());
-                            result.set("data", respEntity.getBody());
-                        }
-                        result.set("success", "success");
-                    }else{
-                        key = updateSerialEnrichObjectAndSave(clazz, coll, jsonObject);
-                    }
-                    break;
-                case "lead_contact_bhu":
-                    if (jsonObject.has("query_detail")) {
-                        commonUtil.removeKeysFromJsonObject(jsonObject, Arrays.asList("updateDate", "createdDate"));
-                        const leadContact = gson.fromJson(jsonObject.toString(), LeadContact.class);
-                        const newJsonObject = new JSONObject(gson.toJson(leadContact));
-                        key = updateSerialEnrichObjectAndSave(clazz, coll, newJsonObject);
-                    }else{
-                        key = updateSerialEnrichObjectAndSave(clazz, coll, jsonObject);
-                    }
-                    break;
                 default:
                     key = await this.updateSerialEnrichObjectAndSave(clazz, coll, jsonObject);
                     break;

@@ -96,7 +96,7 @@ const save = async (req,res) =>{
                         // scriptRunner.runOnSaveMethods(result, coll, jsonObject);
                         break;
                     default:
-                        applicationDataEnricherHandler.saveOrUpdateMasterObject(result, coll, jsonObject, user);
+                        await coreInComingDataHandler.saveOrUpdateMasterObject(result, coll, jsonObject);
                         break;
                 }
             }

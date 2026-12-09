@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
 const secretKey = require('../utils/jwtUtils');
-const crypto = require('crypto');
+const crypto = require('node:crypto');
 // Importing User Schema
 const User = require('../model/auth/user');
 const CommonUtils = require('../utils/commonUtils');
@@ -24,8 +24,25 @@ const sendmail = Config.AUTH.SEND_MAIL;
 
 class AuthController {
 
+    static decodeRequestBody(req, res) {
+        try {
+            if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+                return req.body;
+            }
+            if (typeof req.body !== 'string' || !req.body.trim()) {
+                res.status(400).send({ message: "Request body is required." });
+                return null;
+            }
+            return commonUtils.decodeBase64(req.body);
+        } catch (err) {
+            res.status(400).send({ message: "Invalid request payload." });
+            return null;
+        }
+    }
+
     static login = async (req, res) => {
-        const body = commonUtils.decodeBase64(req.body);
+        const body = this.decodeRequestBody(req, res);
+        if (!body) return;
         try {
             let applicationSettings = await collectionHandler.findAllDocuments(ApplicationSetting);
             let applicationSetting = applicationSettings[0];
@@ -41,7 +58,7 @@ class AuthController {
                             }
                         }
                         if (twoFactoreAuthentication) {
-                            return await this.handleTwoFactorAuthenticationResponse(user, applicationSetting);
+                            return await this.handleTwoFactorAuthenticationResponse(user, applicationSetting, res);
                         } else {
                             const accessToken = this.createJwtToken({ email: body.userId });
                             const refreshToken = this.createRefreshToken({ email: body.userId });
@@ -71,7 +88,11 @@ class AuthController {
         }
     }
     static signUp = async (req, res) => {
-        const signUpRequest = commonUtils.decodeBase64(req.body);
+        const signUpRequest = this.decodeRequestBody(req, res);
+        if (!signUpRequest) return;
+        if (!signUpRequest.userId || !signUpRequest.email || !signUpRequest.password) {
+            return res.status(400).send({ message: "userId, email, and password are required." });
+        }
 
         let isAdmin = false;
         if (signUpRequest.admin) {
@@ -128,18 +149,9 @@ class AuthController {
                 }
                 persistedUser = await collectionHandler.findDocument(ApplicationUser, 'email', signUpRequest.email, Operators.EQUAL);
             } else {
-                let otp = twoFactorUtility.sendSmsAutoGenOtp(appUser.mobileNumber);
-                // == If we get status as success then fetch the session id and store it in DB for that user
-                if (otp.get("Status") == "Success") {
-                    appUser.verificationCode = otp.get("Details");
-                    await this.updateAppUser(appUser);
-                    persistedUser = await collectionHandler.findDocument(ApplicationUser,
-                        "mobile1", signUpRequest.mobileNumber, Operators.EQUAL_IGNORE_CASE);
-                } else {
-                    return res.status(500).send({
-                        message: "Some error occurred while generating OTP"
-                    });
-                }
+                return res.status(501).send({
+                    message: "SMS OTP service is not configured."
+                });
             }
         } catch (error) {
             return res.status(500).send({
@@ -156,7 +168,8 @@ class AuthController {
         return res.status(200).send({ message: "User registered successfully" });
     }
     static forgetPassword = async (req, res) => {
-        const fpRequest = commonUtils.decodeBase64(req.body);
+        const fpRequest = this.decodeRequestBody(req, res);
+        if (!fpRequest) return;
         let user = null;
         try {
             user = await User.findOne({ email: fpRequest.userId });
@@ -202,7 +215,8 @@ class AuthController {
         }
     }
     static resetPassword = async (req, res) => {
-        const resetPasswordRequest = commonUtils.decodeBase64(req.body);
+        const resetPasswordRequest = this.decodeRequestBody(req, res);
+        if (!resetPasswordRequest) return;
         let user = null;
         try {
             user = await User.findOne({ email: resetPasswordRequest.userId });
@@ -210,7 +224,7 @@ class AuthController {
                 let code = resetPasswordRequest.code;
                 let newPassword = resetPasswordRequest.newPassword;
                 if (authMode == "email") {
-                    if (code == user.passwordResetCode) {
+                    if (user.passwordResetCode && code == user.passwordResetCode) {
                         // Call setPassword function to hash password
                         await user.setPassword(newPassword);
                         user.lastPasswordResetDate = commonUtils.getCurrentDate();
@@ -226,8 +240,8 @@ class AuthController {
                     }
                 } else {
                     // let otp =  twoFactorUtility.verifySmsOtp(user.passwordResetCode, code);
-                    let opt = null;
-                    if (opt && otp.get("Status") == "Success") {
+                    let otp = null;
+                    if (otp && otp.get("Status") == "Success") {
                         await user.setPassword(newPassword);
                         user.lastPasswordResetDate = commonUtils.getCurrentDate();
                         user.passwordResetCode = "";
@@ -253,7 +267,8 @@ class AuthController {
         }
     }
     static changePassword = async (req, res) => {
-        const changePasswordRequest = commonUtils.decodeBase64(req.body);
+        const changePasswordRequest = this.decodeRequestBody(req, res);
+        if (!changePasswordRequest) return;
         let oldPassword = changePasswordRequest.currentPassword;
         let newPassword = changePasswordRequest.newPassword;
         const userId = req.user?.email;
@@ -294,14 +309,16 @@ class AuthController {
         }
     }
     static verifyUser = async (req, res) => {
-        let verifyRequest = commonUtils.decodeBase64(req.body);
+        let verifyRequest = this.decodeRequestBody(req, res);
+        if (!verifyRequest) return;
         let user = null;
         try {
             user = await User.findOne({ email: verifyRequest.user });
             if (user) {
                 if (authMode == "email") {
-                    if (verifyRequest.code == user.verificationCode) {
+                    if (user.verificationCode && verifyRequest.code == user.verificationCode) {
                         user.enabled = true;
+                        user.verificationCode = "";
                         await this.updateAppUser(user);
                         return res.status(200).send({
                             message: "User has been verified successfully"
@@ -313,8 +330,8 @@ class AuthController {
                     }
                 } else {
                     // let otp =  twoFactorUtility.verifySmsOtp(user.verificationCode, verifyRequest.code);
-                    let opt = null;
-                    if (opt && otp.get("Status") == "Success") {
+                    let otp = null;
+                    if (otp && otp.get("Status") == "Success") {
                         user.enabled = true;
                         await this.updateAppUser(user);
                         return res.status(200).send({
@@ -338,7 +355,8 @@ class AuthController {
         }
     }
     static twoFactorAuthentication = async (req, res) => {
-        let twoFactorRequest = commonUtils.decodeBase64(req.body);
+        let twoFactorRequest = this.decodeRequestBody(req, res);
+        if (!twoFactorRequest) return;
         let user = null;
         let userId = twoFactorRequest.userId;
         let code = twoFactorRequest.code;
@@ -349,6 +367,7 @@ class AuthController {
                 let applicationSetting = applicationSettings[0];
                 let authenticationtype = applicationSetting?.authenticationSettings?.twoFactorAuthenticationType;
                 const sendAuthSuccess = async () => {
+                    user.authenticationCode = "";
                     const accessToken = this.createJwtToken({ email: userId });
                     const refreshToken = this.createRefreshToken({ email: userId });
                     this.setRefreshTokenCookie(res, refreshToken);
@@ -359,7 +378,7 @@ class AuthController {
                 };
 
                 if (authenticationtype == "email") {
-                    if (code == user.authenticationCode) {
+                    if (user.authenticationCode && code == user.authenticationCode) {
                         return await sendAuthSuccess();
                     } else {
                         return res.status(400).send({
@@ -368,8 +387,8 @@ class AuthController {
                     }
                 } else {
                     // let otp =  twoFactorUtility.verifySmsOtp(user.authenticationCode, code);
-                    let opt = null;
-                    if (opt && otp.get("Status") == "Success") {
+                    let otp = null;
+                    if (otp && otp.get("Status") == "Success") {
                         return await sendAuthSuccess();
                     } else {
                         return res.status(400).send({
@@ -400,7 +419,7 @@ class AuthController {
             if (appUser.wrongLoginAttempt && appUser.wrongLoginAttempt > 0) {
                 appUser.wrongLoginAttempt = 0;
                 appUser.wrongLoginAttemptTime = null;
-                this.updateAppUser(appUser);
+                await this.updateAppUser(appUser);
             }
             responce = { token: token };
         }
@@ -410,11 +429,11 @@ class AuthController {
         let lastPasswordResetDate = appUser.lastPasswordResetDate;
         let lastLoginDate = appUser.lastLoginTime;
         let accountStatus = appUser.accountStatus;
-        let authenticationSetting = applicationSetting.authenticationSettings;
-        let lastLoginDays = authenticationSetting.allowedInactiveNumberOfDays;
-        let resetDays = authenticationSetting.passwordAutoResetNumberOfDays;
-        let resetNotifyDays = authenticationSetting.passwordAutoResetNotificationNumberOfDays;
-        let applicationWrongLoginLockHour = authenticationSetting.accountLockTimeInHours;
+        let authenticationSetting = applicationSetting?.authenticationSettings ?? {};
+        let lastLoginDays = authenticationSetting.allowedInactiveNumberOfDays ?? Number.MAX_SAFE_INTEGER;
+        let resetDays = authenticationSetting.passwordAutoResetNumberOfDays ?? Number.MAX_SAFE_INTEGER;
+        let resetNotifyDays = authenticationSetting.passwordAutoResetNotificationNumberOfDays ?? Number.MAX_SAFE_INTEGER;
+        let applicationWrongLoginLockHour = authenticationSetting.accountLockTimeInHours ?? 1;
 
         let loginDays;
         if (lastLoginDate != null) {
@@ -506,8 +525,9 @@ class AuthController {
             let emailList = [];
             emailList.push(appUser.email);
             if (admin) {
-                applicationSettings = await collectionHandler.findAllDocuments(ApplicationSetting)[0];
-                if (applicationSettings && applicationSettings.authenticationSettings && applicationSettings.authenticationSettings.adminEmailId) {
+                const settingsList = await collectionHandler.findAllDocuments(ApplicationSetting);
+                applicationSettings = settingsList?.[0];
+                if (applicationSettings?.authenticationSettings?.adminEmailId) {
                     emailList.push(applicationSettings.authenticationSettings.adminEmailId);
                 }
             }
@@ -530,8 +550,9 @@ class AuthController {
         let msg = "Password Entered is not correct";
         let wrongLoginAttemptTime = appUser.wrongLoginAttemptTime;
         let wrongLoginAttempt = appUser.wrongLoginAttempt;
-        let loginAttempt = applicationSetting.authenticationSettings.wrongLoginAttempt;
-        let accountLockTimeInHours = applicationSetting.authenticationSettings.accountLockTimeInHours;
+        let authenticationSetting = applicationSetting?.authenticationSettings ?? {};
+        let loginAttempt = authenticationSetting.wrongLoginAttempt ?? 5;
+        let accountLockTimeInHours = authenticationSetting.accountLockTimeInHours ?? 1;
         if (wrongLoginAttempt == null) {
             wrongLoginAttempt = 0;
         }
@@ -557,19 +578,12 @@ class AuthController {
     }
     static randomNumeric(length) {
         let result = '';
-
         while (result.length < length) {
-            // Generate a random byte, convert it to a number and append it to the result
-            const randomByte = crypto.randomBytes(1).toString('hex');
-
-            // Ensure it's a numeric character
-            const digit = parseInt(randomByte, 16) % 10;
-            result += digit;
+            result += crypto.randomInt(0, 10);
         }
-
         return result;
     }
-    static async handleTwoFactorAuthenticationResponse(user, applicationSetting) {
+    static async handleTwoFactorAuthenticationResponse(user, applicationSetting, res) {
         let response = {
             message: 'two_factor'
         }
@@ -577,16 +591,16 @@ class AuthController {
         if (authenticationtype == "email") {
             user.authenticationCode = this.randomNumeric(8);
             user.authenticationCodeGenerateTime = commonUtils.getCurrentDate();
-            await this.userDetailsHandler.updateAppUser(user);
+            await this.updateAppUser(user);
             await this.sendVerificationEmail(user, false, "Your Authentication code is:- ", "Authentication_Code");
         } else {
             // implement otp forget password flow
             // let otp = twoFactorUtility.sendSmsAutoGenOtpWithTemplate(user.mobileNumber,"AUTH_OTP");
             let otp = null;
             if (otp && otp.get("Status") == "Success") {
-                appUser.authenticationCode = otp.get("Details");
+                user.authenticationCode = otp.get("Details");
                 user.authenticationCodeGenerateTime = commonUtils.getCurrentDate();
-                await this.userDetailsHandler.updateAppUser(user);
+                await this.updateAppUser(user);
             } else {
                 response.message = "Some error occurred while generating OTP";
                 return res.status(400).send(response);
@@ -604,7 +618,7 @@ class AuthController {
 
             let decoded;
             try {
-                decoded = jwt.verify(refreshToken, secretKey.key);
+                decoded = jwt.verify(refreshToken, secretKey.key, { algorithms: ['HS256'] });
             } catch (err) {
                 return res.status(401).send({ message: "Invalid or expired refresh token." });
             }

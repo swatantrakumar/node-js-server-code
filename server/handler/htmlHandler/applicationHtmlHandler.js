@@ -16,28 +16,28 @@ class ApplicationHtmlHandler {
         
     }
     async getHtmlForObject(_id, kvp, result){
+        const htmlObject = {}; 
         try {        
-            let htmlObject = {}; 
             let template = "";
             let object = {};
             let fileName = "";
             let emailTemplate = {};
-            let value =  kvp?.value;
+            let value = kvp?.value;
             switch (value.toLowerCase()) {                
                 default:
                     try {
                         object = await collectionHandler.findDocumentById(await cacheService.getModel(value), _id);
                         emailTemplate = await htmlHandler.getTemplate(value, JSON.parse(JSON.stringify(object)));
-                        nunjucksService.addTemplateBodyToStringBuffer(template, emailTemplate);
+                        template = nunjucksService.addTemplateBodyToStringBuffer(template, emailTemplate);
                     } catch (e) {
                         console.log("Error while fetching the email template {}", e.message);
                     }
                     break;
             }
             let html_String = await htmlTemplateHandler.prepareHtmlStringReponse(value, htmlObject, emailTemplate, template, object, fileName);
-            result.put( "success", html_String);
+            result.set("success", html_String);
         } catch (error) {
-             console.log(e.stack);   
+             console.log(error.stack);   
         }
         return htmlObject;
     }

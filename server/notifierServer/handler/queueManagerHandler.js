@@ -1,4 +1,3 @@
-const async = require('async');
 const CollectionHandler = require('../../handler/collectionHandler');
 const SendEmailHandler = require('./sendEmailHandler');
 
@@ -7,17 +6,37 @@ const sendMailHandler = new SendEmailHandler();
 
 class QueueManagerHandler {    
     constructor() {
-        // Define the queue with a concurrency of 1
-        this.queue = async.queue(async (task) => {            
-            await this.processTask(task);
-        }, 1);
+        // Native sequential FIFO queue (concurrency = 1), replacing external 'async' package
+        this.pendingEntries = [];
+        this.isProcessing = false;
+    }
+
+    async #drainQueue() {
+        if (this.isProcessing) return;
+        this.isProcessing = true;
+        try {
+            while (this.pendingEntries.length > 0) {
+                const entry = this.pendingEntries.shift();
+                const task = entry?.task ?? entry;
+                try {
+                    await this.processTask(task);
+                } catch (err) {
+                    console.error('Error processing task:', err);
+                } finally {
+                    entry?.onComplete?.();
+                }
+            }
+        } finally {
+            this.isProcessing = false;
+        }
     }    
 
     // Method to process each task in the queue
     async processTask(task) {
         console.log("Alert Data received from queue for Processing! ");
 		try {
-			for (let type of task.typeList) {
+			if (!Array.isArray(task?.typeList)) return;
+			for (const type of task.typeList) {
 				switch (type) {
 					case "NOTIFICATION":
 						// sendNotification(inData);
@@ -34,7 +53,7 @@ class QueueManagerHandler {
 				}
 			}
 		} catch (e) {
-			console.error(`Error sending email to ${task.emailList[0]}: ${e}`);
+			console.error(`Error sending email to ${task?.emailList?.[0]}: ${e}`);
 		}
     }
 
@@ -43,8 +62,8 @@ class QueueManagerHandler {
 			if (alert && alert.message) {
 				await sendMailHandler.sendEmail(alert);
 			} else {
-				let message = "Since message body is empty, therefore Email can not be sent.";
-				alert.remarks(message);
+				const message = "Since message body is empty, therefore Email can not be sent.";
+				alert.remarks = message;
 				alert.status = "INVALID";
 				await collectionHandler.updateDocument(alert);
 				console.log(message);
@@ -58,14 +77,10 @@ class QueueManagerHandler {
     };
 
     // Method to add a task to the queue
-    addTask(task) {
-        this.queue.push(task, (err) => {
-            if (err) {
-                console.error('Error processing task:', err);
-            } else {
-                console.log('Task Added In Queue.');
-            }
-        });
+    addTask(task, onComplete) {
+        this.pendingEntries.push({ task, onComplete });
+        console.log('Task Added In Queue.');
+        void this.#drainQueue();
     }
 
 }

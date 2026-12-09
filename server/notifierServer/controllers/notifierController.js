@@ -8,16 +8,54 @@ const queueManagerHandler = new QueueManagerHandler();
 const collectionHandler = new CollectionHandler();
 
 class NotifierController {
-    // Function to continuously check for new items
+    constructor() {
+        this.pollingTimer = null;
+        this.isPolling = false;
+        this.queuedItemIds = new Set();
+    }
+
+    // Function to continuously check for new items without overlapping or duplicate queueing
     startPolling = () => {
-        setInterval(async () => {
-            const pendingNotifierList = await this.fetchPendingItems();
-            if(pendingNotifierList && pendingNotifierList.length > 0){
-                pendingNotifierList.forEach(item => {
-                    queueManagerHandler.addTask(item);
-                });
+        if (this.pollingTimer) {
+            clearInterval(this.pollingTimer);
+        }
+
+        this.pollingTimer = setInterval(async () => {
+            if (this.isPolling) return;
+            this.isPolling = true;
+            try {
+                const pendingNotifierList = await this.fetchPendingItems();
+                if (Array.isArray(pendingNotifierList) && pendingNotifierList.length > 0) {
+                    for (const item of pendingNotifierList) {
+                        const itemId = item?._id?.toString();
+                        if (itemId && this.queuedItemIds.has(itemId)) {
+                            continue;
+                        }
+                        if (itemId) {
+                            this.queuedItemIds.add(itemId);
+                        }
+                        queueManagerHandler.addTask(item, () => {
+                            if (itemId) {
+                                this.queuedItemIds.delete(itemId);
+                            }
+                        });
+                    }
+                }
+            } catch (error) {
+                console.error('Error during notifier polling:', error);
+            } finally {
+                this.isPolling = false;
             }
         }, 60000); // Check every 60 seconds
+        this.pollingTimer.unref?.();
+    };
+
+    stopPolling = () => {
+        if (this.pollingTimer) {
+            clearInterval(this.pollingTimer);
+            this.pollingTimer = null;
+        }
+        this.queuedItemIds.clear();
     };
     async fetchPendingItems(){
         // Define your query to check for pending items (e.g., status: 'pending')

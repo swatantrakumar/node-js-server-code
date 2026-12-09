@@ -21,25 +21,19 @@ class RestServiceController {
       let employee = null; 
       try {
         console.log("sobj call receved for {} from Ip {}, Crlist : {}", kvp.value, this.getClientIp(req),kvp.crList);
-        if(req && req.user) employee = await userPermissionHandler.getApplicationUser(req);
+        if(req?.user) employee = await userPermissionHandler.getApplicationUser(req);
         if(!orderBy) {
           orderBy = retrievalQueryHandler.getDefaultSortByString(kvp.value);
         }
         result = await retrievalQueryHandler.processApplicationSobjCall(employee,orderBy, kvp);
+        return res.json(result);
       }catch (e) {
         console.log("Error while Generic call 'sobj' : " + e.message);
-        res.status(500).json({ error: 'Failed to Get Template ' + req.body.value  + e.message});
+        return res.status(500).json({ error: 'Failed to Get Template ' + req.body?.value  + e.message});
       }
-      res.json(result);
   }
   getClientIp(req) {
-    let remoteAddr = req.headers['x-forwarded-for'];
-    
-    if (!remoteAddr) {
-        remoteAddr = req.connection.remoteAddress || req.socket.remoteAddress;
-    }
-    
-    return remoteAddr;
+    return req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? req.ip;
   }
   getDataForGrid = async (req,res) =>{
     const kvp = req.body;
@@ -127,13 +121,8 @@ class RestServiceController {
     let id = req?.params?._id;
     let value = kvp?.value;
     try {
-      let dataJson = JSON.parse(JSON.stringify(key.data));
-      switch (value.toLowerCase()) {        
-        default:
-          let form = templateHandler.formMap.get(id);
-          result.set("success",form);
-          break;
-      }
+      const form = templateHandler.formMap.get(id);
+      result.set("success", form);
     } catch (e) {
       result.set( "error","Error occured while fetching form : " + e.message);
     }
@@ -158,7 +147,7 @@ class RestServiceController {
       let htmlObject = await applicationHtmlHandler.getHtmlForObject(id,kvp,result);
       let fileName = htmlObject?.fileName;
       let additiotnalFiles = htmlObject["supporting_files"];
-      let bytes = htmlTemplateHandler.getPdfBytesArray(htmlObject);
+      let bytes = await htmlTemplateHandler.getPdfBytesArray(htmlObject);
     } catch (e) {
       result.set( "error","Error occured while fetching PDF" + e.message);
     }

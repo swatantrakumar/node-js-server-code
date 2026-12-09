@@ -48,8 +48,10 @@ class TemplateHandler{
 
         //--------------------------------------------------------------------------->>
         this.prepareMapForCollections(formList, gridList, this.formMap,this.gridMap);
-        if(colorMasterList && Array.isArray(colorMasterList) && colorMasterList.length > 0){
-            colorMasterList.forEach(color=> colorMasterMap.set(color._id,color));
+        if(Array.isArray(colorMasterList) && colorMasterList.length > 0){
+            for (const color of colorMasterList) {
+                this.colorMasterMap.set(color._id, color);
+            }
         }
         try {
             this.prepareFormGridTabAndTemplate(formList, gridList, tabList, templatelist, this.moduleTemplateMap, this.templateIdMap,this.tabMap,
@@ -70,10 +72,12 @@ class TemplateHandler{
                     })
                 }
             });
-            if (commonModuleListFromDb && commonModuleListFromDb.length > 0) {
-                commonModuleListFromDb.forEach(moduleName =>{
-                    cacheService.coreModuleList.add(moduleName);
-                })
+            if (commonModuleListFromDb.size > 0) {
+                for (const moduleName of commonModuleListFromDb) {
+                    if (!cacheService.coreModuleList.includes(moduleName)) {
+                        cacheService.coreModuleList.push(moduleName);
+                    }
+                }
             }
             console.log("get module list from applicatoin setting !!!")
         }

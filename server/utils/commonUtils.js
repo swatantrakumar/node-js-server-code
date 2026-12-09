@@ -1,4 +1,5 @@
 
+const mongoose = require('mongoose');
 const moment = require('moment');
 const Reference = require('../model/reference');
 
@@ -22,7 +23,6 @@ const dateFormats = [
     "DD-MMM-YYYY",
     "DD/MM/YYYY",
     "YYYY-MM-DD",
-    "YYYY-MM-DD",
     "D.M.YYYY",
     "DD-MM-YYYY"
 ];
@@ -32,21 +32,27 @@ class CommonUtils {
     
     getFieldList(schema, prefix = '') {
         const resultList = [];
+        const targetSchema = schema?.schema ?? schema;
+        if (!targetSchema?.eachPath) {
+            return resultList;
+        }
     
+        const EmbeddedType = mongoose.Schema.Types.Subdocument || mongoose.Schema.Types.Embedded;
+
         // Iterate over schema paths
-        schema.eachPath((path, schemaType) => {
+        targetSchema.eachPath((path, schemaType) => {
             // Full path with prefix
             const fullPath = prefix ? `${prefix}.${path}` : path;
     
             // Check if the type is a nested schema
-            if (schemaType instanceof mongoose.Schema.Types.Embedded) {
+            if (EmbeddedType && schemaType instanceof EmbeddedType) {
                 // If it's a nested schema, recursively get its fields
                 if (schemaType.schema === Reference) {
                     resultList.push(`${path}.code`);
                     resultList.push(`${path}.name`);
                     resultList.push(`${path}._id`);
                 }else{
-                    resultList.push(...getFieldList(schemaType.schema, fullPath));
+                    resultList.push(...this.getFieldList(schemaType.schema, fullPath));
                 }                
             } else {
                 resultList.push(fullPath);
@@ -57,7 +63,7 @@ class CommonUtils {
     }
     mapToObj(map) {
         const obj = {};
-        for (let [key, value] of map.entries()) {
+        for (const [key, value] of map.entries()) {
           if (value instanceof Map) {
             obj[key] = this.mapToObj(value);
           } else if (Array.isArray(value)) {
@@ -73,36 +79,28 @@ class CommonUtils {
     }
     
     getReference(obj){
-        let ref = {};
-        if(obj?._id) ref['_id'] = obj._id;
-        if(obj?.code) ref['code'] = obj.code;
-        if(obj?.serialId) ref['serialId'] = obj.serialId;
-        if(obj?.name) ref['name'] = obj.name;
+        const ref = {};
+        if(obj?._id) ref._id = obj._id;
+        if(obj?.code) ref.code = obj.code;
+        if(obj?.serialId) ref.serialId = obj.serialId;
+        if(obj?.name) ref.name = obj.name;
         return ref;
     }
     getExcludeColumns(excludeFields){
-        let selectString = '';
-        if(excludeFields && excludeFields.length > 0){
-            selectString = excludeFields.map(field => `-${field}`).join(' ');
-        }
-        return selectString;        
+        return excludeFields?.length > 0 ? excludeFields.map(field => `-${field}`).join(' ') : '';
     }
     getSelectColumns(selectFields){
-        let selectString = '';
-        if(selectFields && selectFields.length > 0){
-            selectString = selectFields.map(field => `${field}`).join(' ');
-        }
-        return selectString;        
+        return selectFields?.length > 0 ? selectFields.join(' ') : '';
     }
     cloneObject(obj){
+        if (obj === undefined || obj === null) return obj;
         return JSON.parse(JSON.stringify(obj));
     }
     parseBoolean(value) {
         return String(value).toLowerCase() === 'true';
     }
     convertStringToDate(strDate) {
-        const date = moment(strDate, "DD/MM/YYYY").toDate();
-        return date;
+        return moment(strDate, "DD/MM/YYYY").toDate();
     }
     endOfDay(date) {
         const endOfDayDate = new Date(date);        
@@ -124,15 +122,11 @@ class CommonUtils {
         return newDate;
     }
     convertDateToStandardDateTimeWithFormat(date, pattern) {        
-        const reportDate = moment(date).format(pattern);
-        return reportDate;
+        return moment(date).format(pattern);
     }
     convertMilliSecondToDate(dateMilliseconds) {
-        // Create a moment object from the milliseconds
-        const date = moment(dateMilliseconds);
-        
-        // Set the timezone to GMT+5:30
-        return date.tz("Asia/Kolkata").format("DD-MM-YYYY hh:mm:ss Z");
+        // Format in IST (GMT+5:30) without requiring moment-timezone
+        return moment(dateMilliseconds).utcOffset('+05:30').format("DD-MM-YYYY hh:mm:ss Z");
     }
     changeStringDateToSpecificFormat(date, pattern) {
         const parsedDate = moment(date, pattern, true);
@@ -152,7 +146,7 @@ class CommonUtils {
         return moment(date).format('MM');
     }
     getFinancialDay(date) {
-        return getYYMMDD(date);
+        return this.getYYMMDD(date);
     }    
     getYYMMDD(date) {
         if (!date) return null;
@@ -175,9 +169,9 @@ class CommonUtils {
         if (!date) return null;
     
         const year = moment(date).format('YYYY');
-        const month = parseInt(moment(date).format('MM'), 10);
+        const month = Number.parseInt(moment(date).format('MM'), 10);
     
-        return month <= 3 ? (parseInt(year, 10) - 1).toString() : year;
+        return month <= 3 ? (Number.parseInt(year, 10) - 1).toString() : year;
     }
     allobject(){
         return {
@@ -196,18 +190,12 @@ class CommonUtils {
                 obj.set( "code", il.serialId.toString());
             }
             obj.set('name', name === "" 
-                            ? (il.name === null || il.name === undefined 
-                                ? obj.code 
-                                : il.name) 
+                            ? (il.name ?? obj.get("code"))
                             : name);
             if(il.type){
                 obj.set( "type", il.type.toString());
             }
-            if(il.version){
-                obj.set( "version", il.version);
-            }else{
-                obj.set( "version",0);
-            }
+            obj.set("version", il.version || 0);
         }catch (e){
             console.error(e.stack);
         }
@@ -215,10 +203,17 @@ class CommonUtils {
     }
     populateFieldFromTo(from,to,field){
         try {
-            if(from.has(field) && from[field]) {
-                to.set( field, from[field] );
-            }else{
-                console.log( field + " does not exist in from_Json" );
+            if (!from || !to) return;
+            const hasField = from instanceof Map ? from.has(field) : Object.hasOwn(from, field);
+            const value = from instanceof Map ? from.get(field) : from[field];
+            if (hasField && value) {
+                if (to instanceof Map) {
+                    to.set(field, value);
+                } else {
+                    to[field] = value;
+                }
+            } else {
+                console.log(`${field} does not exist in from_Json`);
             }
         } catch (e) {
             console.error(e.stack);
@@ -226,11 +221,9 @@ class CommonUtils {
     }
     getJsonAcceptableDate(date) {
         if (date != null) {            
-            const reportDate = moment(date).utc().format("ddd, DD MMM YYYY HH:mm:ss [GMT]");            
-            return reportDate;
-        } else {
-            return null;
+            return moment(date).utc().format("ddd, DD MMM YYYY HH:mm:ss [GMT]");
         }
+        return null;
     }
     getTrimmedString(string) {
         if (string && string.trim() !== "") {
@@ -242,9 +235,8 @@ class CommonUtils {
         let childObject = parentObj;
         if (jsonfield) {
             const fields = jsonfield.split(/\./);
-            if (fields && fields.length > 0) {
-                for (let index = 0; index < fields.length; index++) {
-                    const field = fields[index];
+            if (fields.length > 0) {
+                for (const field of fields) {
                     childObject = this.getChildJSONObject(childObject, field);                    
                 }
             } else {
@@ -256,20 +248,10 @@ class CommonUtils {
     getChildJSONObject(parentObject, child) {
         if (child && parentObject) {
             if (Array.isArray(parentObject)) {
-                return parentObject[parseInt(child)];
-            } else {
-                const value = parentObject[child];
-            
-                if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-                    return value; // It's a plain object
-                } else if (value !== null && Array.isArray(value)) {
-                    return value; // It's an array
-                } else if (value !== null) {
-                    return value; // It's some other value (e.g., a string, number, etc.)
-                } else {
-                    return null;
-                }
+                return parentObject[Number.parseInt(child, 10)];
             }
+            const value = parentObject[child];
+            return value ?? null;
         }
         return null;
     }
@@ -283,15 +265,15 @@ class CommonUtils {
         }
     }
     hasKeyInJsonObject(jsonObject, key) {
-        return jsonObject !== null && jsonObject.hasOwnProperty(key) && jsonObject[key] !== null;
+        return jsonObject !== null && jsonObject !== undefined && Object.hasOwn(jsonObject, key) && jsonObject[key] !== null;
     }
     getDecimalAmount(value) {
         try {
-            const parsedValue = parseFloat(value);
-            if (isNaN(parsedValue)) {
+            const parsedValue = Number.parseFloat(value);
+            if (Number.isNaN(parsedValue)) {
                 throw new Error("Invalid number");
             }
-            return parseFloat(parsedValue.toFixed(2)); // Ensures 2 decimal places
+            return Number.parseFloat(parsedValue.toFixed(2)); // Ensures 2 decimal places
         } catch (e) {
             return 0.0;
         }
@@ -300,14 +282,14 @@ class CommonUtils {
         const dummyDate = new Date(2099, 11, 2); // December 2, 2099
     
         // Check if the input is numeric and parseable
-        if (!isNaN(parseFloat(invdate)) && isFinite(invdate)) {
-            return new Date(parseFloat(invdate));
+        if (!Number.isNaN(Number.parseFloat(invdate)) && Number.isFinite(Number(invdate))) {
+            return new Date(Number.parseFloat(invdate));
         } else {
             // Handle different invalid or special cases
             const invalidValues = ['null', '0', 'N-A', 'N/A', 'N.A.', 'N.A'];
             if (invdate && !invalidValues.includes(invdate.trim())) {
                 // Normalize date string by removing spaces and replacing slashes with dashes
-                invdate = invdate.replace(/\s+/g, '').replace(/\//g, '-');
+                invdate = invdate.replace(/\s+/g, '').replaceAll('/', '-');
     
                 // Define patterns and corresponding regular expressions
                 const patterns = {
@@ -368,7 +350,7 @@ class CommonUtils {
         
         const parsedDate = new Date(formattedDate);
         
-        if (isNaN(parsedDate)) {
+        if (Number.isNaN(parsedDate.getTime())) {
             throw new Error('Unable to parse date');
         }
         
@@ -385,7 +367,7 @@ class CommonUtils {
             if (jsonField) {
                 const fields = jsonField.split('.'); // Split the jsonField by '.'
                 
-                if (fields && fields.length > 0) {
+                if (fields.length > 0) {
                     // Traverse through the nested JSON fields
                     childObject = this.getChildJSONObjectFromField(childObject, fields, 0, fields.length - 1);
                 } else {
@@ -405,7 +387,7 @@ class CommonUtils {
         if (startIndex === endIndex || startIndex > endIndex) {
             if (Array.isArray(parentObject)) {
                 // If the parentObject is an array, return the indexed value
-                return parentObject[parseInt(fields[endIndex])];
+                return parentObject[Number.parseInt(fields[endIndex], 10)];
             } else if (typeof parentObject === 'object' && parentObject !== null) {
                 // Handle objects (can be Array, plain object, or JSON objects)
                 return parentObject[fields[endIndex]];
@@ -416,10 +398,10 @@ class CommonUtils {
         // Recursive case: if we are still processing the fields
         if (Array.isArray(parentObject)) {
             // Handle array traversal
-            return this.getChildJSONObjectFromField(parentObject[parseInt(fields[startIndex])], fields, startIndex + 1, endIndex);
+            return this.getChildJSONObjectFromField(parentObject[Number.parseInt(fields[startIndex], 10)], fields, startIndex + 1, endIndex);
         } else if (typeof parentObject === 'object' && parentObject !== null) {
-            if (parentObject.hasOwnProperty(fields[startIndex])) {
-                return getChildJSONObjectFromField(parentObject[fields[startIndex]], fields, startIndex + 1, endIndex);
+            if (Object.hasOwn(parentObject, fields[startIndex])) {
+                return this.getChildJSONObjectFromField(parentObject[fields[startIndex]], fields, startIndex + 1, endIndex);
             }
             return null; // If the object doesn't contain the expected field, return null
         }
@@ -428,47 +410,37 @@ class CommonUtils {
     getObjectIdFromListOfReference(references) {
         const _ids = [];
     
-        if (references && references.length > 0) {
-            references.forEach(department => {
-                if (department._id) {
+        if (references?.length > 0) {
+            for (const department of references) {
+                if (department?._id) {
                     _ids.push(department._id);
                 }
-            });
+            }
         }
     
         return _ids;
     }
     getIdFromListOfReference(references) {
-        let _ids = [];
-        if(references && references.length > 0) {
-            references.forEach(department => {
-                _ids.push(department._id);
-            });
+        const _ids = [];
+        if (references?.length > 0) {
+            for (const department of references) {
+                _ids.push(department?._id);
+            }
         }
         return _ids;
     }
     getResultChildObject(field, object) {
-        const mapObject = {
-            field: field,
+        return {
+            field,
             data: object
         };
-        return mapObject;
     }
     calculateDateDifferenceInHours(lastSignInDate) {
         if (lastSignInDate) {
             try {
-                // Convert the provided Date (lastSignInDate) to a JavaScript Date object
-                let oldDate = new Date(lastSignInDate);
-    
-                // Get the current date and time
-                let currentDate = new Date();
-    
-                // Calculate the difference in milliseconds
-                let differenceInMillis = currentDate - oldDate;
-    
-                // Convert the difference to hours
-                let differenceInHours = differenceInMillis / (1000 * 60 * 60);
-    
+                const oldDate = new Date(lastSignInDate);
+                const currentDate = new Date();
+                const differenceInHours = (currentDate - oldDate) / (1000 * 60 * 60);
                 return Math.floor(differenceInHours);
             } catch (error) {
                 console.error("Invalid date format:", lastSignInDate, error);
@@ -482,18 +454,9 @@ class CommonUtils {
     calculateDateDifferenceInDays(lastSignInDate) {
         if (lastSignInDate) {
             try {
-                // Convert the provided lastSignInDate to a JavaScript Date object
-                let oldDate = new Date(lastSignInDate);
-    
-                // Get the current date and time
-                let currentDate = new Date();
-    
-                // Calculate the difference in milliseconds
-                let differenceInMillis = currentDate - oldDate;
-    
-                // Convert the difference to days
-                let differenceInDays = differenceInMillis / (1000 * 60 * 60 * 24);
-    
+                const oldDate = new Date(lastSignInDate);
+                const currentDate = new Date();
+                const differenceInDays = (currentDate - oldDate) / (1000 * 60 * 60 * 24);
                 return Math.floor(differenceInDays);
             } catch (error) {
                 console.error("Invalid date format:", lastSignInDate, error);
@@ -502,25 +465,19 @@ class CommonUtils {
         return 0;
     }
     getDateFormat(value) {
-        for (let i = 0; i < dateFormats.length; i++) {
+        for (const fmt of dateFormats) {
             try {
                 // Try parsing the date with the current format
-                const parsedDate = moment(value, dateFormats[i], true); // true ensures strict parsing
+                const parsedDate = moment(value, fmt, true); // true ensures strict parsing
     
                 if (parsedDate.isValid()) {
                     // Reformat the date and compare it to the original value
-                    const formattedDate = parsedDate.format(dateFormats[i]);
+                    const formattedDate = parsedDate.format(fmt);
                     const splittedDate = formattedDate.split(" ");
-    
-                    let valid = true;
-                    splittedDate.forEach(datePart => {
-                        if (!value.includes(datePart)) {
-                            valid = false;
-                        }
-                    });
+                    const valid = splittedDate.every(datePart => value.includes(datePart));
     
                     if (formattedDate === value || valid) {
-                        return dateFormats[i]; // Return the matching format
+                        return fmt; // Return the matching format
                     }
                 }
             } catch (error) {
@@ -542,7 +499,7 @@ class CommonUtils {
         return moment(date).format(format);
     }
     getStringFromListOfString(stringList, separator) {
-        if (stringList && stringList.length > 0) {
+        if (stringList?.length > 0) {
             return stringList.join(separator);
         }
         return null;

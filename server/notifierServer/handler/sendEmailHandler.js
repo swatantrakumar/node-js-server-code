@@ -64,12 +64,9 @@ class SendEmailHandler {
 				} else {
 					await this.sendPendingEmail(email, alert.attachment, alert._id, alert);
 				}
-			} else if (bccEmailArrayList.length > 0 && bccEmailArrayList.length >= emailBatchSize) {
+			} else if (bccEmailArrayList && bccEmailArrayList.length >= emailBatchSize) {
 				email.toList = alert.emailList;
-				let batches = bccEmailArrayList.length / emailBatchSize;
-				if (bccEmailArrayList.length % emailBatchSize) {
-					batches += 1;
-				}
+				const batches = Math.ceil(bccEmailArrayList.length / emailBatchSize);
 				for (let i = 0; i < batches; i++) {					
 					// Calculate the start and end indices for the current batch
 					const startIndex = i * emailBatchSize;
@@ -85,10 +82,7 @@ class SendEmailHandler {
 					}
 				}
 			} else {
-				let batches = alert.emailList.length / emailBatchSize;
-				if (alert.emailList.length % emailBatchSize != 0) {
-					batches += 1;
-				}
+				const batches = Math.ceil(alert.emailList.length / emailBatchSize);
 				for (let i = 0; i < batches; i++) {
 					// Calculate the start and end indices for the current batch
 					const startIndex = i * emailBatchSize;

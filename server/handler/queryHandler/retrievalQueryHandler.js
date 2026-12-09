@@ -8,11 +8,13 @@ const SearchCriteria = require("./searchCriteria");
 const QueryCriteria = require("./queryCriteria");
 const Operators = require("../../enum/operator");
 const coreMethodHandler = require("../coreMethodHandler");
+const NunjucksService = require("../../services/nunjucksService");
 
 const commonUtils = new CommonUtils();
 const queryHandler = new QueryHandler();
 const collectionHandler = new CollectionHandler();
 const permissionHandler = new PermissionHandler();
+const nunjucksService = new NunjucksService();
 
 class RetrievalQueryHandler{
     async processApplicationSobjCall(employee, orderBy, kvp){
@@ -101,7 +103,7 @@ class RetrievalQueryHandler{
                             }
                             const templateTabSet = permissionHandler.getTemplateTabIdSet(employee);
                             const fevouriteTemplateTabIdSet = permissionHandler.getFevouriteTemplateTabIdSet(employee);
-                            if (kvp && kvp.module && kvp.module == "MYFAV" && template.templateTabs != null && template.emplateTabs.length >= 1 && template.tabs && template.tabs.length >= 1 && fevouriteTemplateTabIdSet.length > 0) {
+                            if (kvp && kvp.module && kvp.module == "MYFAV" && template?.templateTabs != null && template.templateTabs.length >= 1 && template.tabs && template.tabs.length >= 1 && fevouriteTemplateTabIdSet?.size > 0) {
                                 template1.tabs = template1.tabs.filter(tab => fevouriteTemplateTabIdSet.has(tab._id));
                                 // Iterate over the templateTabs to set isFavourite to true and then filter
                                 const updatedTabs = template1.templateTabs
@@ -183,7 +185,7 @@ class RetrievalQueryHandler{
         return sortBy;
     }
     async processCoreMasterGridDataCall(employees, response_result, kvp, orderBy, colName){
-        const pageSize = kvp.pageSize == 0 ? 50 : kvp.gageSize;
+        const pageSize = kvp.pageSize == 0 ? 50 : kvp.pageSize;
         const pageNumber = kvp.pageNo ? kvp.pageNo : 1;
         const criteriaList = [];
         let clazz=null;
@@ -302,7 +304,7 @@ class RetrievalQueryHandler{
                 if(kvp.crList != null && Array.isArray(kvp.crList) && kvp.crList.length > 0){
                     kvp.crList.forEach(searchCriteria => {
                         if(searchCriteria.fName == "name" && searchCriteria.fValue != null && searchCriteria.fValue != ""){
-                            const fvalue = searchCriteria.fValue;
+                            let fvalue = searchCriteria.fValue;
                             fvalue = fvalue.split("/")[0];
                             searchCriteria.fValue = fvalue;
                         }
@@ -343,10 +345,10 @@ class RetrievalQueryHandler{
                         const il = template;
                     
                         // Check if "keyValue" is null or undefined
-                        if (!il.hasOwnProperty("keyValue") || il["keyValue"] === null) {
+                        if (!Object.hasOwn(il, "keyValue") || il["keyValue"] === null) {
                             resultList.push(il["name"].toString());
                         } else {
-                            sub_result["data"] = template["keyValue"];
+                            sub_result.set("data", template["keyValue"]);
                         }
                     });
                     break;
@@ -373,7 +375,7 @@ class RetrievalQueryHandler{
                         const il = template;
                         try {
                             try {
-                                il.set("name", il.title);
+                                il.name = il.title;
                             }catch (e){
                                 console.log("Error while putting prject module name {}", e.message);
                             }
@@ -401,9 +403,9 @@ class RetrievalQueryHandler{
                         const il = template;
                         try {
                             const obj = this.getReferenceJsonObjectAsNamePicker(value,il);
-                            const name  = il.first_name;
+                            let name = il.first_name;
                             if(il.last_name)
-                                name =  name  + " " + il.last_name;
+                                name = name + " " + il.last_name;
                             obj.set("name", name);
                             if(isCompleteObject){
                                 obj.set('COMPLETE_OBJECT',object);
@@ -420,9 +422,9 @@ class RetrievalQueryHandler{
                         const il = template;
                         try {
                             const obj = commonUtils.getReferenceJsonObject(il);
-                            const name  = obj.name.toString();
+                            let name = obj.get("name")?.toString() ?? "";
                             if(il.city)
-                                name =  name  + "/" + il.city;
+                                name = name + "/" + il.city;
                             obj.set("name", name);
                             if(isCompleteObject){
                                 obj.set('COMPLETE_OBJECT',object);
@@ -435,10 +437,10 @@ class RetrievalQueryHandler{
                     break;
                 default:
                     if(include_all){
-                        resultList.push(commonUtils.allobject);
+                        resultList.push(commonUtils.allobject());
                     }
                     if(kvp.data_template) {
-                        this.fetchDataAsDataTemplate(value,kvp, resultList, data_list);
+                        await this.fetchDataAsDataTemplate(value,kvp, resultList, data_list);
                     }else if(cacheService.retriveAsStringList(value)){
                         this.getListAsName(resultList, value, data_list);
                     }else {
@@ -455,8 +457,8 @@ class RetrievalQueryHandler{
                 case "status" :
                     resultList.push( "Active");
                     resultList.push("Inactive");
-                    sub_result.set( "data", resultList);;
-                    result["success"] =  JSON.parse(JSON.stringify(sub_result));
+                    sub_result.set( "data", resultList);
+                    result.get("success").push(commonUtils.mapToObj(sub_result));
                     break;
                 case "class_fields":
                     if(kvp.crList && Array.isArray(kvp.crList) && kvp.crList.length > 0){
@@ -469,27 +471,27 @@ class RetrievalQueryHandler{
                             } catch (e) {
                                 console.error(e.stack);
                             }
-                            sub_result.set( "data", resultList);;
-                            result["success"] =  JSON.parse(JSON.stringify(sub_result));
+                            sub_result.set( "data", resultList);
+                            result.get("success").push(commonUtils.mapToObj(sub_result));
                         }
                         else {
                             sub_result.set( "data", [] );
-                            result["success"] =  JSON.parse(JSON.stringify(sub_result));
+                            result.get("success").push(commonUtils.mapToObj(sub_result));
                         }
                     }
                     else {
                         sub_result.set("data", []);
-                        result["success"] =  JSON.parse(JSON.stringify(sub_result));
+                        result.get("success").push(commonUtils.mapToObj(sub_result));
                     }                    
                     break;
                 default:
                     sub_result.set("data", []);
-                    result["success"] =  JSON.parse(JSON.stringify(sub_result));
+                    result.get("success").push(commonUtils.mapToObj(sub_result));
                     break;
             }
         }
     }
-    fetchDataAsDataTemplate(value, kvp, resultList, data_list) {
+    async fetchDataAsDataTemplate(value, kvp, resultList, data_list) {
         switch (this.checkType(kvp)){
             case "COMPLETE_OBJECT":
                 data_list.forEach(object => {
@@ -513,11 +515,11 @@ class RetrievalQueryHandler{
             default:
                 const dataConfig = cacheService.export_configuration.get(kvp.data_template.toUpperCase());
                 const colMap = new Map();
-                data_list.forEach(object => {                
+                for (const object of data_list) {                
                     try {
                         const il = JSON.parse(JSON.stringify(object));
                         const obj = new Map();
-                        freeMarkerReportService.getHashMapFromJsonObjectAsPerTemplate(dataConfig.getColumnLists(), il, obj,colMap);
+                        await nunjucksService.getHashMapFromJsonObjectAsPerTemplate(dataConfig.columnLists ?? dataConfig.getColumnLists?.(), il, obj, colMap);
                         if(dataConfig.isValuesOnly()) {
                             if(obj) {
                                 if (obj?.values?.length == 1)
@@ -531,7 +533,7 @@ class RetrievalQueryHandler{
                     } catch (e) {
                         console.log("Error while adding new Object in resultList {}", e.message);
                     }
-                });
+                }
         }
 
     }
@@ -584,13 +586,13 @@ class RetrievalQueryHandler{
         try {
             if(employee){
                 let pojoMaster = cacheService.getPojoFromCollection(colName.toLowerCase());
-                if(pojoMaster.level){
+                if(pojoMaster?.level){
                     switch (pojoMaster.level.toUpperCase()) {
                         case "APPID":
                             query.push(new QueryCriteria('appId','string',Operators.EQUAL,employee.appId));
                             break;
                         case "REFCODE":
-                            query.push(new QueryCriteria('appId','string',Operators.EQUAL,employee.refCode));
+                            query.push(new QueryCriteria('refCode','string',Operators.EQUAL,employee.refCode));
                             break;                    
                         default:
                             break;
@@ -601,55 +603,55 @@ class RetrievalQueryHandler{
                 if(criteriaList){
                     criteriaList.forEach(criteria => {
                         switch (criteria.toLowerCase()) {
-                            case "APPID":
-                                query.push(new QueryCriteria("appId",Operators.EQUAL,employee.appId));
+                            case "appid":
+                                query.push(QueryCriteria.createWithFieldOperatorAndValue("appId",Operators.EQUAL,employee.appId));
                                 break;
-                            case "REFCODE":
-                                query.push(new QueryCriteria("refCode",Operators.EQUAL,employee.refCode));
+                            case "refcode":
+                                query.push(QueryCriteria.createWithFieldOperatorAndValue("refCode",Operators.EQUAL,employee.refCode));
                                 break;
-                            case "BRANCH":
+                            case "branch":
                                 if(!employee.admin) {
-                                    query.push(new QueryCriteria("branch._id", Operators.EQUAL, employee?.branch?._id));
+                                    query.push(QueryCriteria.createWithFieldOperatorAndValue("branch._id", Operators.EQUAL, employee?.branch?._id));
                                 }
                                 break;
-                            case "DEPARTMENT":
+                            case "department":
                                 if(!employee.admin) {
-                                    query.push(new QueryCriteria("department._id", Operators.IN, dept_ids));
+                                    query.push(QueryCriteria.createWithFieldOperatorAndValue("department._id", Operators.IN, dept_ids));
                                 }
                                 break;
-                            case "DEPARTMENT_LIST":
+                            case "department_list":
                                 if(!employee.admin) {
-                                    query.push(new QueryCriteria("departments._id", Operators.IN, dept_ids));
+                                    query.push(QueryCriteria.createWithFieldOperatorAndValue("departments._id", Operators.IN, dept_ids));
                                 }
                                 break;
-                            case "ACCOUNT" :
+                            case "account" :
                                 if(!employee.admin) {
-                                    query.push(new QueryCriteria("account._id", Operators.IN, commonUtils.getIdFromListOfReference(employee.accounts)));
+                                    query.push(QueryCriteria.createWithFieldOperatorAndValue("account._id", Operators.IN, commonUtils.getIdFromListOfReference(employee.accounts)));
                                 }
                                 break;
-                            case "LEAD" :
-                                query.push(new QueryCriteria("lead._id",Operators.IN,commonUtils.getIdFromListOfReference(employee.accounts)));
+                            case "lead" :
+                                query.push(QueryCriteria.createWithFieldOperatorAndValue("lead._id",Operators.IN,commonUtils.getIdFromListOfReference(employee.accounts)));
                                 break;
-                            case "CUSTOMER" :
-                                query.push(new QueryCriteria("customer._id",Operators.IN,commonUtils.getIdFromListOfReference(employee.accounts)));
+                            case "customer" :
+                                query.push(QueryCriteria.createWithFieldOperatorAndValue("customer._id",Operators.IN,commonUtils.getIdFromListOfReference(employee.accounts)));
                                 break;
-                            case "PARTY" :
-                                query.push(new QueryCriteria("party._id",Operators.IN,commonUtils.getIdFromListOfReference(employee.accounts)));
+                            case "party" :
+                                query.push(QueryCriteria.createWithFieldOperatorAndValue("party._id",Operators.IN,commonUtils.getIdFromListOfReference(employee.accounts)));
                                 break;
-                            case "OWN_ACCOUNTS" :
-                                if(!employee.isAdmin()) {
-                                    query.push(new QueryCriteria("_id", Operators.IN, commonUtils.getIdFromListOfReference(employee.accounts)));
+                            case "own_accounts" :
+                                if(!employee.admin) {
+                                    query.push(QueryCriteria.createWithFieldOperatorAndValue("_id", Operators.IN, commonUtils.getIdFromListOfReference(employee.accounts)));
                                 }
                                 break;
-                            case "TEAM" :
-                                query.push(new QueryCriteria("team._id",Operators.IN,commonUtils.getIdFromListOfReference(employee.list1)));
+                            case "team" :
+                                query.push(QueryCriteria.createWithFieldOperatorAndValue("team._id",Operators.IN,commonUtils.getIdFromListOfReference(employee.list1)));
                                 break;
-                            case "APPROVERS" :
-                                query.push(new QueryCriteria("approvers._id",Operators.EQUAL,employee._id));
+                            case "approvers" :
+                                query.push(QueryCriteria.createWithFieldOperatorAndValue("approvers._id",Operators.EQUAL,employee._id));
                                 break;
-                            case "CREATED_BY" :
+                            case "created_by" :
                                 if(!employee.admin) {
-                                    query.push(new QueryCriteria("createdBy", Operators.EQUAL_IGNORE_CASE, employee.email));
+                                    query.push(QueryCriteria.createWithFieldOperatorAndValue("createdBy", Operators.EQUAL_IGNORE_CASE, employee.email));
                                 }
                                 break;
                         
@@ -690,8 +692,8 @@ class RetrievalQueryHandler{
                     this.processCreateCriteria(cr, query);
                 }
             }
-            if (customCriteria.userCrList && Array.isArray(customCriteria.userCrList) && customCriteria.userCrList.length > 0) {
-                for (let cr of customCriteria.userCrList) {
+            if (criteria.userCrList && Array.isArray(criteria.userCrList) && criteria.userCrList.length > 0) {
+                for (let cr of criteria.userCrList) {
                     let field = cr.fName;
                     let field_name = field.field_name;
                     if(this.checkDublicatCriteria(query,field_name).check){
@@ -750,18 +752,20 @@ class RetrievalQueryHandler{
                     query.push(new QueryCriteria(fName, null, cr.operator, value.toString()));
                     break;
                 case "number" :
-                    query.push(new QueryCriteria(fName, null, cr.gperator, parseInt(value.toString(),10)));
+                    query.push(new QueryCriteria(fName, null, cr.operator, parseInt(value.toString(),10)));
                     break;
                 case "date":
                     query.push(new QueryCriteria(fName, null, Operators.RANGE_BORDER_GREATER_THAN_INCLUSIVE,commonUtils.convertStringToDate(value.toString())));
                     query.push(new QueryCriteria(fName, null, Operators.RANGE_BORDER_LESS_THAN_INCLUSIVE,commonUtils.endOfDay(commonUtils.convertStringToDate(value.toString()))));
                     break;
                 case "daterange":
-                    let objValue = gson.fromJson(value.toString(), QueryFieldRange.class);
-                    let start = objValue.getStart();
-                    let end = objValue.getEnd();
-                    query.push(new QueryCriteria(fName, null, Operators.RANGE_BORDER_GREATER_THAN_INCLUSIVE,commonUtils.setDateToMidnight(commonUtils.convertStringToDate(start))));
-                    query.push(new QueryCriteria(fName, null, Operators.RANGE_BORDER_LESS_THAN_INCLUSIVE,commonUtils.endOfDay(commonUtils.convertStringToDate(end))));
+                    let objValue = typeof value === 'string' ? JSON.parse(value) : value;
+                    let start = objValue?.start;
+                    let end = objValue?.end;
+                    if (start && end) {
+                        query.push(new QueryCriteria(fName, null, Operators.RANGE_BORDER_GREATER_THAN_INCLUSIVE, commonUtils.setDateToMidnight(commonUtils.convertStringToDate(start))));
+                        query.push(new QueryCriteria(fName, null, Operators.RANGE_BORDER_LESS_THAN_INCLUSIVE, commonUtils.endOfDay(commonUtils.convertStringToDate(end))));
+                    }
                     break;
                 case "object":
                     let reference = JSON.parse(JSON.stringify(value));

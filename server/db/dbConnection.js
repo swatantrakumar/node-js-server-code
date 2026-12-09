@@ -1,20 +1,22 @@
 const loadApi = require('../api/api');
 const Config = require('../enum/config'); // Import the config file
+const CollectionHandler = require('../handler/collectionHandler');
+const logger = require('../utils/logger');
 const mongoose = require('mongoose');
 
 let isApiLoaded = false;
 
 // Connection Event Handlers to prevent crashes on network drops
 mongoose.connection.on('connected', () => {
-  console.log('MongoDB connected successfully');
+  logger.info('MongoDB connected successfully');
 });
 
 mongoose.connection.on('error', (err) => {
-  console.error('MongoDB connection error:', err?.message || err);
+  logger.error('MongoDB connection error', { error: err?.message || err });
 });
 
 mongoose.connection.on('disconnected', () => {
-  console.warn('MongoDB disconnected. Reconnecting...');
+  logger.warn('MongoDB disconnected. Reconnecting...');
 });
 
 const connectToDatabase = async () => {
@@ -27,12 +29,19 @@ const connectToDatabase = async () => {
       minPoolSize: 2,
     });
     if (!isApiLoaded) {
-      loadApi();
+      await loadApi();
       isApiLoaded = true;
     }
   } catch (err) {
-    console.error('Failed to connect to MongoDB:', err);
+    logger.error('Failed to connect to MongoDB', { error: err?.message || err });
   }
 };
 
-module.exports = { connectToDatabase };
+const disconnectDatabase = async () => {
+  await CollectionHandler.closeAllDynamicConnections();
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
+  }
+};
+
+module.exports = { connectToDatabase, disconnectDatabase };

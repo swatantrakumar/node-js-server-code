@@ -1,20 +1,24 @@
 
-const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
-const { PassThrough } = require('stream');
+const { S3Client, GetObjectCommand, PutObjectCommand } = require('@aws-sdk/client-s3');
+const { PassThrough } = require('node:stream');
 const Config = require('../enum/config');
 
 // Configure AWS SDK
-const config  = {};
-const AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID;
-const AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY;
-config.accessKeyId = AWS_ACCESS_KEY_ID
-config.secretAccessKey = AWS_SECRET_ACCESS_KEY
-config.region = Config.AWS_CONFIG.region
+const config = {
+    region: Config.AWS_CONFIG.region
+};
+if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
+    config.credentials = {
+        accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY
+    };
+}
 
 const s3Client = new S3Client(config);
 
 class AWSHelper{    
     async saveFileToS3(bucketName, ud) {
+        const stream = new PassThrough();
         try {
             const { fileName, fileData, innerBucketPath, isPublicFile } = ud;
     
@@ -26,7 +30,6 @@ class AWSHelper{
             };
     
             // Convert fileData to a stream
-            const stream = new PassThrough();
             stream.end(fileData);
     
             // Create the parameters for S3 upload
@@ -43,26 +46,18 @@ class AWSHelper{
             }
     
             // Upload the file to S3
-            // const putObjectResult = await s3.putObject(params).promise();
-            const putObjectResult = await s3Client.send(new GetObjectCommand(params));
+            const putObjectResult = await s3Client.send(new PutObjectCommand(params));
             
             if (isPublicFile) {
-                // Generate the URL for the uploaded file
-                ud.publicUrl = s3.getSignedUrl('getObject', {
-                    Bucket: bucketName,
-                    Key: innerBucketPath,
-                    // Expires: 3600 // URL expiration time in seconds
-                });
+                ud.publicUrl = `https://${bucketName}.s3.${Config.AWS_CONFIG.region}.amazonaws.com/${innerBucketPath}`;
             }
     
             return putObjectResult;
         } catch (error) {
+            stream.destroy();
             console.error('Error while inserting file:', error.message);
             throw error;
         }
-    }
-    async getS3Object(bucket, key) {
-        return await s3Client.getObject(bucket, key);
     }
     async getS3Object(bucket, key) {
         try {
@@ -90,10 +85,9 @@ class AWSHelper{
                 chunks.push(chunk);
             }
     
-            const resultBytes = Buffer.concat(chunks);
-    
-            return resultBytes;
+            return Buffer.concat(chunks);
         } catch (error) {
+            objectContentStream?.destroy?.();
             console.error('Error converting S3 object stream to bytes:', error);
             throw error;
         }

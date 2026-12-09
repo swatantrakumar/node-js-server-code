@@ -1,3 +1,4 @@
+const moment = require('moment');
 const cacheService  = require('../cache/cacheService');
 const CommonUtils = require('../utils/commonUtils');
 const AccountBookHandler = require('./accountBookHandler');
@@ -235,7 +236,7 @@ class SeriesHandler{
             switch (splittype) {
                 case 'financialyear':
                     // Implement financial year logic
-                    const date = getDate(string);
+                    const date = this.getDate(string);
                     if (valueConfig != null && valueConfig.length === 4) {
                         const formatter = moment(date);
                         const currentYear = formatter.year();

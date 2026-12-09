@@ -19,17 +19,18 @@ const AppActions = require("../model/permission/appActions");
 const collectionHandler = new CollectionHandler();
 const commonUtil = new CommonUtils();
 const keyExtractor = obj => obj.id;
-const keyNameExtractor = obj =>obj.name;
-let mongoChart = false;
-let favouriteMenuAndSubMenuIds;
+const keyNameExtractor = obj => obj.name;
 
 class PermissionHandler{
+    constructor() {
+        this.mongoChart = false;
+    }
     
     async getPermissionLists(user,result,roleName){
         const modules = new Map();
         const templateTabIdSet = new Set();
         const fevouriteTemplateTabIdSet = new Set();
-        mongoChart = false;
+        this.mongoChart = false;
         
         try {
             // Get userId from current user
@@ -84,7 +85,7 @@ class PermissionHandler{
                 }
                 const menuSubMenuIds = new Set();
                 const tabNameWithPermissionActionsMap = new Map();
-                favouriteMenuAndSubMenuIds = new Set();
+                const favouriteMenuAndSubMenuIds = new Set();
                 let booleanFlag = false;
                 const userPreference = await collectionHandler.findAllDocumentsWithListQueryCriteria(UserPreference, [QueryCriteria.createWithFieldOperatorAndValue('userId._id', Operators.EQUAL, user._id)], "index", 0, 0);
                 const favouriteMenus = new Map();
@@ -100,7 +101,7 @@ class PermissionHandler{
                     appRoleList.forEach(appRole => {
                         const appResourceModuleTreeMap = appRole.appResourceList;
                         if (appResourceModuleTreeMap && appResourceModuleTreeMap.size > 0) {
-                            this.getModuleMasterObjectAndProcess(appRole, appResourceModuleTreeMap, modules, tabNameWithPermissionActionsMap, projectModuleMap, menuMap, subMenuMap,templateTabMap, menuMapWithSubMenuMap, menuListWithSubMenu, templateTabIdSet, templateMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet);
+                            this.getModuleMasterObjectAndProcess(appRole, appResourceModuleTreeMap, modules, tabNameWithPermissionActionsMap, projectModuleMap, menuMap, subMenuMap,templateTabMap, menuMapWithSubMenuMap, menuListWithSubMenu, templateTabIdSet, templateMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet, favouriteMenuAndSubMenuIds);
                         }
                     });
                 }
@@ -112,10 +113,6 @@ class PermissionHandler{
                 // console.log(modules);
                 const finalPermission = commonUtil.mapToObj(modules)
                 result["permission"] = finalPermission;
-                
-                // this.mapToObj(modules);
-                // console.log(finalPermission);
-                console.timeLog('getPermission','validateToken request received.');
             }
         } catch (error) {
             console.log(error);
@@ -128,7 +125,7 @@ class PermissionHandler{
         }
     }
     
-    getModuleMasterObjectAndProcess(appRole, appResourceModuleTreeMap, modules, tabNameWithPermissionActionsMap, projectModuleMap, menuMap, subMenuMap, templateTabMap, menuMapWithSubMenuMap, menuListWithSubMenu, templateTabIdSet, templateMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet) {
+    getModuleMasterObjectAndProcess(appRole, appResourceModuleTreeMap, modules, tabNameWithPermissionActionsMap, projectModuleMap, menuMap, subMenuMap, templateTabMap, menuMapWithSubMenuMap, menuListWithSubMenu, templateTabIdSet, templateMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet, favouriteMenuAndSubMenuIds = new Set()) {
         // Iterate over the Map using for...of and entries()
         for (const [key, value] of appResourceModuleTreeMap.entries()) {
             if(value && value.reference && value.reference._id){
@@ -136,14 +133,14 @@ class PermissionHandler{
                 if(projectModule && projectModule.name){
                     const moduleName = projectModule.name;
                     if(moduleName === 'MCH' && moduleName === 'MDM'){
-                        mongoChart = true;
+                        this.mongoChart = true;
                     }
                     const appResourceModule = modules.has(moduleName) ? modules.get(moduleName) : new Map();
                     appResourceModule.set('details', projectModule);
                     if(value.reference.allSelected){
-                        this.prepareResponseForModuleAllSelected(projectModule, appResourceModule, appRole?.appActionsList, tabNameWithPermissionActionsMap, menuListWithSubMenu, menuMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet);
+                        this.prepareResponseForModuleAllSelected(projectModule, appResourceModule, appRole?.appActionsList, tabNameWithPermissionActionsMap, menuListWithSubMenu, menuMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet, favouriteMenuAndSubMenuIds);
                     }else{
-                        this.prepareMenuMapForModuleMaster(appRole?.appActionsList, appResourceModule, value?.menus, tabNameWithPermissionActionsMap, menuMap, templateMap, templateTabMap, templateTabIdSet, menuMapWithSubMenuMap, subMenuMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet);
+                        this.prepareMenuMapForModuleMaster(appRole?.appActionsList, appResourceModule, value?.menus, tabNameWithPermissionActionsMap, menuMap, templateMap, templateTabMap, templateTabIdSet, menuMapWithSubMenuMap, subMenuMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet, favouriteMenuAndSubMenuIds);
                     }
                     if (appResourceModule.has('menuMap') && appResourceModule.get('menuMap').size > 0 && moduleName) {
                         modules.set(moduleName, appResourceModule);
@@ -153,7 +150,7 @@ class PermissionHandler{
         }         
               
     }
-    prepareResponseForModuleAllSelected(projectModules, appResourceModule, appActionsList, tabNameWithPermissionActionsMap, menuListWithSubMenu, menuMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet) {
+    prepareResponseForModuleAllSelected(projectModules, appResourceModule, appActionsList, tabNameWithPermissionActionsMap, menuListWithSubMenu, menuMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet, favouriteMenuAndSubMenuIds = new Set()) {
         const menuListForModule = this.getMenuMasterByModuleName(projectModules.name, menuListWithSubMenu);
         if (menuListForModule && Array.isArray(menuListForModule) && menuListForModule.length > 0) {
             const permissionMenuMasterTreeMap = (appResourceModule.has('menuMap') && appResourceModule.get('menuMap').size > 0) ? appResourceModule.get('menuMap') : new Map();
@@ -166,7 +163,7 @@ class PermissionHandler{
                     appResourceMenu.set('details', clonedMenu);
                     if (!booleanFlag) favouriteMenuAndSubMenuIds.add(clonedMenu._id);
                     if (menu?.submenu && menu?.submenu?.length > 0) {
-                        this.prepareResponseForSubMenuAllSelected(appActionsList, tabNameWithPermissionActionsMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, menu, appResourceMenu, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet);
+                        this.prepareResponseForSubMenuAllSelected(appActionsList, tabNameWithPermissionActionsMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, menu, appResourceMenu, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet, favouriteMenuAndSubMenuIds);
                     } else {
                         this.prepareResponseForMenuAllSelected(menu, appResourceMenu, appActionsList, tabNameWithPermissionActionsMap, templateMap, templateTabMap, templateTabIdSet, booleanFlag, fevouriteTemplateTabIdSet);
                     }
@@ -191,7 +188,7 @@ class PermissionHandler{
     }
     prepareMenuMapForModuleMaster(appActionsList, appResourceModule, menus, tabNameWithPermissionActionsMap,
         menuMap, templateMap, templateTabMap, templateTabIdSet, menuMapWithSubMenuMap,
-        subMenuMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet) {
+        subMenuMap, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet, favouriteMenuAndSubMenuIds = new Set()) {
         if (menus && menus.size > 0) {
             const appResourceMenuTreeMap = (appResourceModule.has('menuMap') && appResourceModule.get('menuMap').size > 0) ? appResourceModule.get('menuMap') : new Map();
             for (const [key, value] of menus.entries()) {
@@ -206,13 +203,13 @@ class PermissionHandler{
                         if (!booleanFlag) favouriteMenuAndSubMenuIds.add(menu._id);
                         if (value.reference.allSelected) {
                             if (menu?.submenu && menu?.submenu?.length > 0) {
-                                this.prepareResponseForSubMenuAllSelected(appActionsList, tabNameWithPermissionActionsMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, menu, appResourceMenu, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet);
+                                this.prepareResponseForSubMenuAllSelected(appActionsList, tabNameWithPermissionActionsMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, menu, appResourceMenu, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet, favouriteMenuAndSubMenuIds);
                             } else {
                                 this.prepareResponseForMenuAllSelected(menu, appResourceMenu, appActionsList, tabNameWithPermissionActionsMap, templateMap, templateTabMap, templateTabIdSet, booleanFlag, fevouriteTemplateTabIdSet);
                             }
                         } else {
                             if (value && value.submenus && value.submenus?.size > 0) {
-                                this.getAllSelectedSubMenuData(appActionsList, tabNameWithPermissionActionsMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, value, appResourceMenu, menu, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet);
+                                this.getAllSelectedSubMenuData(appActionsList, tabNameWithPermissionActionsMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, value, appResourceMenu, menu, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet, favouriteMenuAndSubMenuIds);
                             } else {
                                 this.prepareMenuMaster(appActionsList, appResourceMenu, value?.templateTabs, tabNameWithPermissionActionsMap, templateTabMap, templateTabIdSet, booleanFlag, fevouriteTemplateTabIdSet);
                                 if (appResourceMenu.has('templateTabMap') && appResourceMenu.get('templateTabMap').size > 0 && (menuSubMenuIds.has(menu._id) || booleanFlag)) {
@@ -234,7 +231,7 @@ class PermissionHandler{
             }
         }
     }
-    prepareResponseForSubMenuAllSelected(appActionsList, tabNameWithPermissionActionsMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, menu, appResourceMenu, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet) {
+    prepareResponseForSubMenuAllSelected(appActionsList, tabNameWithPermissionActionsMap, templateMap, templateTabMap, templateTabIdSet, subMenuMap, menu, appResourceMenu, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet, favouriteMenuAndSubMenuIds = new Set()) {
         const appResourceSubMenuTreeMap = appResourceMenu.has('submenuMap') && appResourceMenu.get('submenuMap').size > 0 ? appResourceMenu.get('submenuMap') : new Map();
         menu.submenu.forEach(subMenu => {
             const subMenuForMenu = subMenuMap.get(subMenu._id);
@@ -296,7 +293,7 @@ class PermissionHandler{
             }
         }
     }
-    getAllSelectedSubMenuData(appActionsList, tabNameWithPermissionActionsMap, templateMap,templateTabMap, templateTabIdSet, subMenuMap, menuEntry,appResourceMenu, menu, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet) {
+    getAllSelectedSubMenuData(appActionsList, tabNameWithPermissionActionsMap, templateMap,templateTabMap, templateTabIdSet, subMenuMap, menuEntry,appResourceMenu, menu, menuSubMenuIds, booleanFlag, fevouriteTemplateTabIdSet, favouriteMenuAndSubMenuIds = new Set()) {
         const appResourceSubMenuTreeMap = appResourceMenu.has('submenuMap') && appResourceMenu.get('submenuMap').size > 0 ? appResourceMenu.get('submenuMap') : new Map();
         for (const [key, value] of  menuEntry.submenus.entries()) {
             if (value && value.reference && value.reference._id) {
@@ -417,7 +414,7 @@ class PermissionHandler{
     }
     permissionActionList (actionsList){
         if (actionsList && !actionsList.includes(AppActions.VIEW)){
-            actionsList.push(VIEW);
+            actionsList.push(AppActions.VIEW);
         }
         return actionsList ;
     }
@@ -554,13 +551,13 @@ class PermissionHandler{
                     .filter(name => isValidName(name))
                 );
             // Combine and deduplicate the names
-            combinedNames = Array.from(new Set([...topLevelNames, ...submenuNames]));
+            combinedNames = Array.from(new Set([...menuNames, ...submenuNames]));
         }
         return combinedNames;
     }
 
     getMongoPermission(){
-        return mongoChart;
+        return this.mongoChart;
     }
     async fetAppRoleAndAppRoleBindingAndAppUsersGroupAndProcessData(){
         const appRoleBindingList = await this.getListFromDatabase(AppRoleBinding, "_id name appRoleBindingSubjectList appRoleList");
@@ -677,10 +674,7 @@ class PermissionHandler{
     }
     processAppGroupOfGroup(appUsersGroupMap,applicationUserMap,appGroupOfGroupMap,appRoleBinding,appRoleBindingSubject){
         const id = appRoleBindingSubject?.appUserGroupOfGroup?._id;
-        const appGroupOfGroup = null;
-        if(id){
-            appGroupOfGroup = appGroupOfGroupMap.get(id);
-        }        
+        const appGroupOfGroup = id ? appGroupOfGroupMap.get(id) : null;
         if (appGroupOfGroup && appGroupOfGroup.appUser && Array.isArray(appGroupOfGroup.appUser) && appGroupOfGroup.appUser.length > 0) {
             appGroupOfGroup.appUser.forEach(appUser => {
                 this.updateAppRolesForApplicationUser(appRoleBinding, applicationUserMap, appUser);
@@ -688,11 +682,8 @@ class PermissionHandler{
         }
         if (appGroupOfGroup && appGroupOfGroup.appGroupList  && Array.isArray(appGroupOfGroup.appGroupList) && appGroupOfGroup.appGroupList.length > 0) {
             appGroupOfGroup.appGroupList.forEach(appUserGroup => {
-                const id = appUserGroup?._id;
-                const appUsersGroup = null;
-                if(id){
-                    appUsersGroup = appUsersGroupMap.get(id);
-                }
+                const groupId = appUserGroup?._id;
+                const appUsersGroup = groupId ? appUsersGroupMap.get(groupId) : null;
                 if(appUsersGroup){
                     this.getApplicationUserFromAppUsersGroupAndUpdateInMap(appRoleBinding, appUsersGroup, applicationUserMap);
                 }

@@ -11,12 +11,16 @@ const cacheService =  require("./../../cache/cacheService");
 const HtmlToPdf = require("./htmlToPdf");
 const PdfEventHandler = require("./pdfEventHandler");
 const PdfProperties = require("./pdfProperties");
+const FreemarkerTemplateWriter = require("../freeMarker/freemarkerTemplateWriter");
 
 const collectionHandler = new CollectionHandler();
 const nunjucksService = new NunjucksService();
 const pdfEventHandler = new PdfEventHandler();
 const htmlToPdf = new HtmlToPdf();
 const commonutil = new CommonUtils();
+const freemarkerTemplateWriter = new FreemarkerTemplateWriter();
+
+const escapeRegExp = (value) => String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 class HtmlTemplateHandler {
     constructor() {
@@ -25,38 +29,40 @@ class HtmlTemplateHandler {
     async prepareHtmlStringReponse(value, htmlObject, emailTemplate, template, object, fileName){
         if (object) {
             let objectMap = commonutil.getReference(object);
-            fileName = objectMap?.code.toString();
+            fileName = objectMap?.code?.toString() ?? '';
         }
         if (commonutil.getTrimmedString(fileName) == null) {
             let objectMap = commonutil.getReference(object);
-            fileName = objectMap?.code.toString();
+            fileName = objectMap?.code?.toString() ?? '';
             if (objectMap?.name) {
-                fileName = fileName + "_" + objectMap?.name.toString();
+                fileName = fileName + "_" + objectMap.name.toString();
             }
         }
         fileName = fileName + ".pdf";
         try {
             let preparedObject = JSON.parse(JSON.stringify(object));
-            let branch =  await collectionHandler.findDocument(Branches, "refCode", preparedObject?.refCode.toString());
-            let config =  await collectionHandler.findDocument(ClientConfiguration, "refCode", preparedObject?.refCode.toString());
-            if (branch) preparedObject.MY_BRANCH =  branch;
-            if (config) preparedObject.MY_CONFIG =  config;
+            const refCodeStr = preparedObject?.refCode?.toString();
+            const BranchesModel = await cacheService.getModel('branches');
+            let branch = (BranchesModel && refCodeStr) ? await collectionHandler.findDocument(BranchesModel, "refCode", refCodeStr) : null;
+            let config = refCodeStr ? await collectionHandler.findDocument(ClientConfiguration, "refCode", refCodeStr) : null;
+            if (branch) preparedObject.MY_BRANCH = branch;
+            if (config) preparedObject.MY_CONFIG = config;
             object = preparedObject;
         } catch (error) {
             console.error(error.stack);
         }
-        let covertedObject = nunjucksService.getConvertedObjectFromFreeMarkerReportingTemplate(emailTemplate, object);
+        let covertedObject = await nunjucksService.getConvertedObjectFromFreeMarkerReportingTemplate(emailTemplate, object);
 
         //// form this check next
         try {
-            let pdfFileNameObject = staticDataCache.getPDFName(object.refCode.toString(), value);
+            let pdfFileNameObject = object?.refCode ? cacheService.getSeriesMethod(object.refCode.toString(), value) : null;
             if(pdfFileNameObject){
                 fileName = seriesHandler.getConvertedString(object,pdfFileNameObject.toString()) + ".pdf";
             }
         }catch (e){
             console.log("Error while fetching file name for pdf {}" + e.message);
         }
-        let html_String = freemarkerTemplateWriter.getHtmlContentForObject(covertedObject, template);
+        let html_String = await freemarkerTemplateWriter.getHtmlContentForObject(covertedObject, template);
     }
     async getDefaultTemplate(value, object, emailTemplate){
         let pojo = cacheService.getPojoFromCollection(value);
@@ -83,8 +89,9 @@ class HtmlTemplateHandler {
         let specialCharacterList = await collectionHandler.findAllDocuments(SpecialCharacter,'',[new QueryCriteria("status","string",Operators.NOT_EQUAL,"Inactive")]);
         if (specialCharacterList && Array.isArray(specialCharacterList) && specialCharacterList.length > 0){
             for (let specialCharacter of specialCharacterList){
-                let specialCharacterRegex = new RegExp(specialCharacter.specialCharacter, 'g');
-                html_String = html_String.replace(specialCharacterRegex, specialCharacter.specialCharacterCode);
+                if (!specialCharacter?.specialCharacter) continue;
+                let specialCharacterRegex = new RegExp(escapeRegExp(specialCharacter.specialCharacter), 'g');
+                html_String = html_String.replace(specialCharacterRegex, specialCharacter.specialCharacterCode ?? '');
             }
         }
         let object = htmlObject?.object;
@@ -101,7 +108,7 @@ class HtmlTemplateHandler {
 
             if (emailTemplate.events_text && emailTemplate.events_text.trim() !== '') {
                 if (emailTemplate.events_text.includes('INCLUDE_TEMPLATE')) {
-                    emailTemplate.events_text = nunjucksService.getIncludedTemplateBill(emailTemplate.events_text);
+                    emailTemplate.events_text = await nunjucksService.getIncludedTemplateBill(emailTemplate.events_text);
                 }
             
                 // Parse the events_text into an array of PdfEvent objects
@@ -120,7 +127,7 @@ class HtmlTemplateHandler {
                 await pdfEventHandler.populatePdfEventsValues(pdfEvents1, object);
             
                 // Generate the PDF
-                const bytes = htmlToPdf.createAnySizePdfFromHtmlDynamicMultipleHeaderFooters(
+                bytes = await htmlToPdf.createAnySizePdfFromHtmlDynamicMultipleHeaderFooters(
                     htmlBuffer.toString(),
                     pdfEvents1,
                     new PdfProperties(page_size)

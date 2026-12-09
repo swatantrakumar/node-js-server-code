@@ -9,7 +9,7 @@ function authenticateJWT(req, res, next) {
     }
 
     if (token) {
-        jwt.verify(token, secretKey.key, (err, decoded) => {
+        jwt.verify(token, secretKey.key, { algorithms: ['HS256'] }, (err, decoded) => {
             if (err) {
                 return res.status(401).json({ message: 'Invalid or expired token', error: err.name });
             }

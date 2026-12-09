@@ -3,7 +3,8 @@ const AccountBook = require("../model/generic/accountBook");
 const CommonUtils = require("../utils/commonUtils");
 const CollectionHandler = require("./collectionHandler");
 const QueryCriteria = require("./queryHandler/queryCriteria");
-const {ObjectId} = require('mongodb');
+const mongoose = require("mongoose");
+const { ObjectId } = mongoose.Types;
 
 
 const commonUtil = new CommonUtils();
@@ -55,21 +56,23 @@ class AccountBookHandler{
         try {            
             console.log("Calling to fetch Account Book for {} : {}" + refCode,series);
             if(refCode!=null){
-                let queryCriteriaList = [];
-		        queryCriteriaList.push(new QueryCriteria("refCode","string",Operator.EQUAL,refCode));
-		        queryCriteriaList.push(new QueryCriteria("series","string",Operator.EQUAL,series));
+                const queryCriteriaList = [
+                    new QueryCriteria("refCode","string",Operator.EQUAL,refCode),
+                    new QueryCriteria("series","string",Operator.EQUAL,series)
+                ];
 
-				accountBook = new AccountBook(await collectionHandler.findFirstDocumentWithListQueryCriteria(AccountBook, queryCriteriaList));
-				//queryHandler.findByRefCodeAndSeries( refCode, series);
-			}
-			
-			if (accountBook == null) {
-                let newBook = new AccountBook();
-				console.log("Account Book not found for {} : {}",refCode,series);
-				newBook = this.getNewAccountBook(refCode, series, null);
-                console.log(`Returning new Book found for {}: {} : {} ${accountBook.case_id} : ${accountBook.series} : ${accountBook.srNumber}`);
-				return newBook;
-			}
+                const doc = await collectionHandler.findFirstDocumentWithListQueryCriteria(AccountBook, queryCriteriaList);
+                if (doc) {
+                    accountBook = new AccountBook(doc);
+                }
+            }
+            
+            if (accountBook == null) {
+                console.log("Account Book not found for {} : {}",refCode,series);
+                const newBook = this.getNewAccountBook(refCode, series, null);
+                console.log(`Returning new Book found for ${newBook.case_id} : ${newBook.series} : ${newBook.srNumber}`);
+                return newBook;
+            }
 			
 		}catch (e){
 			console.error(e.stack);

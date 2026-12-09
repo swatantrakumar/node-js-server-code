@@ -3,9 +3,11 @@ const Operator = require('../../enum/operator');
 const CommonUtils = require('../../utils/commonUtils');
 const QueryCriteria = require('./queryCriteria');
 
-const { ObjectId } = require('mongodb');
+const mongoose = require('mongoose');
+const { ObjectId } = mongoose.Types;
 
 const commonUtil = new CommonUtils();
+const escapeRegExp = (value) => String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 class QueryHandler {
     constructor(parameters) {
         
@@ -113,7 +115,7 @@ class QueryHandler {
                 query[field] = { $ne: mongoValue } ;
                 break;
             case 'EQUAL_IGNORE_CASE':
-                query[field] = { $regex: new RegExp(`^${mongoValue}$`, 'i') };
+                query[field] = { $regex: new RegExp(`^${escapeRegExp(mongoValue)}$`, 'i') };
                 break;
             case 'IN':
                 query[field] = { $in: mongoValue };
@@ -140,31 +142,31 @@ class QueryHandler {
                 query[field] = { $lt: mongoValue };
                 break;
             case 'STARTS_WITH':
-                query[field] = { $regex: new RegExp(`^${mongoValue}`) };
+                query[field] = { $regex: new RegExp(`^${escapeRegExp(mongoValue)}`) };
                 break;
             case 'STARTS_WITH_IGNORE_CASE':
-                query[field] = { $regex: new RegExp(`^${mongoValue}`, 'i') };
+                query[field] = { $regex: new RegExp(`^${escapeRegExp(mongoValue)}`, 'i') };
                 break;
             case 'ENDS_WITH':
-                query[field] = { $regex: new RegExp(`${mongoValue}$`) };
+                query[field] = { $regex: new RegExp(`${escapeRegExp(mongoValue)}$`) };
                 break;
             case 'ENDS_WITH_IGNORE_CASE':
-                query[field] = { $regex: new RegExp(`${mongoValue}$`, 'i') };
+                query[field] = { $regex: new RegExp(`${escapeRegExp(mongoValue)}$`, 'i') };
                 break;
             case 'CONTAINS':
-                query[field] = { $regex: new RegExp(mongoValue) };
+                query[field] = { $regex: new RegExp(escapeRegExp(mongoValue)) };
                 break;
             case 'CONTAINS_IGNORE_CASE':
-                query[field] = { $regex: new RegExp(mongoValue, 'i') };
+                query[field] = { $regex: new RegExp(escapeRegExp(mongoValue), 'i') };
                 break;
             case 'NOT_CONTAINS':
-                query[field] = { $not: new RegExp(mongoValue) };
+                query[field] = { $not: new RegExp(escapeRegExp(mongoValue)) };
                 break;
             case 'NOT_CONTAINS_IGNORE_CASE':
-                query[field] = { $not: new RegExp(mongoValue, 'i') };
+                query[field] = { $not: new RegExp(escapeRegExp(mongoValue), 'i') };
                 break;
             case 'LIKE':
-                query[field] = { $regex: new RegExp(mongoValue, 'i') };
+                query[field] = { $regex: new RegExp(escapeRegExp(mongoValue), 'i') };
                 break;
             case 'EXISTS':
                 query[field] = { $exists: mongoValue };
@@ -208,7 +210,7 @@ class QueryHandler {
 			}
 		} else if (keyValuePair.criteria && keyValuePair.criteria.size > 0) {
 			for (const [key, value] of keyValuePair.criteria.entries()) {
-				fieldType = staticDataCache.getFieldMap().get( (collection.toLowerCase() +"_"+ key.toString().toLowerCase()) );
+				fieldType = cacheService.getFieldMap().get( (collection.toLowerCase() +"_"+ key.toString().toLowerCase()) );
 				if (fieldType) {
 					this.fieldTypeEqualIgnoreCase(criteriaList, key.toString(), value.toString());
 				}
@@ -487,8 +489,7 @@ class QueryHandler {
 		return value;
 	}
     queryOperatorIN(criteriaList, field, value, fieldType,operator) {
-		const values = [];
-		values = value.includes("##") ? value.split("##") : value.split(":");
+		const values = value.includes("##") ? value.split("##") : value.split(":");
 		switch (fieldType.toLowerCase()) {
 			case "date":
 				break;
@@ -500,7 +501,7 @@ class QueryHandler {
 						const objID = new ObjectId(this.getValue(values[i]));
 						valueList.push(objID);
 					}else{
-						const valueObject = getValueAsObject(fieldType.toLowerCase(),values[i]);
+						const valueObject = this.getValueAsObject(fieldType.toLowerCase(),values[i]);
 						if(valueObject) valueList.push(valueObject);
 					}
 				}

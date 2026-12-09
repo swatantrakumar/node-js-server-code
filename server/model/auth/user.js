@@ -1,7 +1,10 @@
 // Importing modules
 const mongoose = require('mongoose');
-const crypto = require('crypto');
+const crypto = require('node:crypto');
+const { promisify } = require('node:util');
 const BaseEntity = require("../baseEntity");
+
+const pbkdf2Async = promisify(crypto.pbkdf2);
 
 // Creating user schema
 const UserSchema = mongoose.Schema({
@@ -42,19 +45,14 @@ const UserSchema = mongoose.Schema({
 // setPassword method first creates a salt unique for every user
 // then it hashes the salt with user password and creates a hash
 // this hash is stored in the database as user password
-UserSchema.methods.setPassword = function (password) {
+UserSchema.methods.setPassword = async function (password) {
     // Creating a unique salt for a particular user
     this.salt = crypto.randomBytes(16).toString('hex');
 
     // Hashing user's salt and password with 1000 iterations,
     // 64 length and sha512 digest
-    return new Promise((resolve, reject) => {
-        crypto.pbkdf2(password, this.salt, 1000, 64, 'sha512', (err, derivedKey) => {
-            if (err) reject(err);
-            this.hash = derivedKey.toString('hex');
-            resolve();
-        });
-    });
+    const derivedKey = await pbkdf2Async(password, this.salt, 1000, 64, 'sha512');
+    this.hash = derivedKey.toString('hex');
 };
 
 // Method to check the entered password is correct or not
@@ -67,14 +65,16 @@ UserSchema.methods.setPassword = function (password) {
 // to user's hash in the database or not
 // If the user's hash is equal to generated hash 
 // then the password is correct otherwise not
-UserSchema.methods.validPassword = function (password) {
-    return new Promise((resolve, reject) => {
-        crypto.pbkdf2(password, this.salt, 1000, 64, 'sha512', (err, derivedKey) => {
-            if (err) reject(err);
-            const hash = derivedKey.toString('hex');
-            resolve(this.hash === hash);
-        });
-    });
+UserSchema.methods.validPassword = async function (password) {
+    if (!password || !this.salt || !this.hash) {
+        return false;
+    }
+    const derivedKey = await pbkdf2Async(password, this.salt, 1000, 64, 'sha512');
+    const storedHashBuf = Buffer.from(this.hash, 'hex');
+    if (storedHashBuf.length !== derivedKey.length) {
+        return false;
+    }
+    return crypto.timingSafeEqual(storedHashBuf, derivedKey);
 };
 
 // Extend the schema with BaseEntity methods

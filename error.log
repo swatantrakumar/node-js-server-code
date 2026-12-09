@@ -1,0 +1,6 @@
+2026-12-09T09:23:31.282Z [node-server] error: Failed to connect to MongoDB {"error":"connect ECONNREFUSED 127.0.0.1:27017"}
+2026-12-09T09:23:31.283Z [node-server] error: MongoDB connection error {"error":"connect ECONNREFUSED 127.0.0.1:27017"}
+2026-12-09T09:24:34.917Z [node-server] error: Failed to connect to MongoDB {"error":"connect ECONNREFUSED 127.0.0.1:27017"}
+2026-12-09T09:24:34.919Z [node-server] error: MongoDB connection error {"error":"connect ECONNREFUSED 127.0.0.1:27017"}
+2026-12-09T09:29:23.863Z [node-server] error: Failed to connect to MongoDB {"error":"connect ECONNREFUSED 127.0.0.1:27017"}
+2026-12-09T09:29:23.866Z [node-server] error: MongoDB connection error {"error":"connect ECONNREFUSED 127.0.0.1:27017"}

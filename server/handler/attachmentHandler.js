@@ -1,5 +1,6 @@
+const mongoose = require('mongoose');
+const { ObjectId } = mongoose.Types;
 const cacheService  = require('../cache/cacheService');
-const {ObjectId} = require('mongodb');
 const S3FolderData = require('../model/generic/S3FolderData');
 const CommonUtils = require('../utils/commonUtils');
 const Config = require('../enum/config');
@@ -31,28 +32,23 @@ class AttachmentHandler {
                     try {
                         mainJson = JSON.parse(JSON.stringify(jsonObject));
                         const value = mainJson[parentFieldName];
-                        if (value !== undefined) {
-                            fieldType = typeof value;
-                        }
-                        if(fieldType == 'object'){
+                        if (Array.isArray(value)) {
+                            fieldType = 'Array';
+                            const uploadFilesList = jsonObject[parentFieldName];
+                            for (let x = 0; x < uploadFilesList.length; x++) {
+                                mainJson = uploadFilesList[x];
+                                childField = splittedFileField[1];
+                                fileField = splittedFileField[1];
+                                this.prepareMainJson(mainJson, jsonObject);
+                                await this.uploadAndUseS3Object(collection, jsonObject, field, fileField, parentFieldName, childField, fieldType, mainJson, x);
+                            }
+                        } else if (value !== undefined && value !== null && typeof value === 'object') {
+                            fieldType = 'object';
                             mainJson = jsonObject[parentFieldName];
                             childField = splittedFileField[1];
-                            fileField =  splittedFileField[1];
+                            fileField = splittedFileField[1];
                             this.prepareMainJson(mainJson, jsonObject);
-                            await this.uploadAndUseS3Object(collection, jsonObject, field, fileField, parentFieldName, childField, fieldType, mainJson,-1);
-                        }else if(fieldType.equals("JSONArray")){
-                            const uploadFilesList = jsonObject[parentFieldName];
-
-                            // Check if it's an array
-                            if (Array.isArray(uploadFilesList)) {
-                                for(let x=0; x<uploadFilesList.length(); x++){
-                                    mainJson = uploadFilesList[x];
-                                    childField = splittedFileField[1];
-                                    fileField =  splittedFileField[1];
-                                    this.prepareMainJson(mainJson, jsonObject);
-                                    await this.uploadAndUseS3Object(collection, jsonObject, field, fileField, parentFieldName, childField, fieldType, mainJson,x);
-                                }
-                            }
+                            await this.uploadAndUseS3Object(collection, jsonObject, field, fileField, parentFieldName, childField, fieldType, mainJson, -1);
                         }
                     } catch (error) {
                         console.log("Error while upload files");
@@ -114,7 +110,7 @@ class AttachmentHandler {
                         if (attachment && attachment.uploadData && Array.isArray(attachment.uploadData) && attachment.uploadData.length > 0 && attachment.uploadData[0]) {
 
                             const fileInfo = await this.getUploadDataWithAttach(collection, mainJson, field, attachment);
-                            const bucketName = this.getBucketName(mainJson);
+                            const bucketName = await this.getBucketName(mainJson);
                             if (await fileHandler.create_file_based_file_system(bucketName, fileInfo)) {                                
                                 await collectionHandler.insertDocument(attachment);
                                 attachment.uploadData = null;
@@ -178,7 +174,7 @@ class AttachmentHandler {
         const fileKey = fileFolder + "/" + fileName;
 
         const publicFile = jsonObject.publicFile ? jsonObject.publicFile : false;
-        const publicBucket ="";
+        let publicBucket = "";
 
         if(publicFile){
             publicBucket = await s3Helper.publicS3BucketName();
@@ -224,13 +220,13 @@ class AttachmentHandler {
 
         return path;
     }
-    getBucketName(jsonObject){
+    async getBucketName(jsonObject){
         let bucketName = Config.STORAGE_ROOT_PATH;
         try {
-            const publicBucket = s3Helper.publicS3BucketName();
             if (this.isPublicFile(jsonObject)) {
+                const publicBucket = await s3Helper.publicS3BucketName();
                 bucketName = publicBucket && publicBucket.trim() !== '' ? publicBucket : Config.STORAGE_ROOT_PATH;
-            } else bucketName = Config.STORAGE_ROOT_PATH;
+            }
         }catch (e){
             console.error(e.stack);
         }

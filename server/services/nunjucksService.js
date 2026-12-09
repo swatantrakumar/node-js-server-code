@@ -146,9 +146,11 @@ class NunjucksService {
         await this.getHashMapFromJsonObjectAsPerTemplate(columnListList, jsonObject, map, columnMap);
     }
     async getHashMapFromJsonObjectAsPerTemplate(columnListList, jsonObject, map, columnMap) {
-        columnListList.forEach(async columnList => {
-            await this.getHashMapFromJsonObjectAsPerTemplatePerColumnListElement(columnList, jsonObject, map, columnMap);
-        });
+        if (Array.isArray(columnListList)) {
+            for (const columnList of columnListList) {
+                await this.getHashMapFromJsonObjectAsPerTemplatePerColumnListElement(columnList, jsonObject, map, columnMap);
+            }
+        }
     
         await this.prepareTemplateColumns(columnListList, map, columnMap);  // Assuming this is a helper function
     }
@@ -251,7 +253,7 @@ class NunjucksService {
                 await this.listofobjectColumnType(columnList, jsonObject, map, columnMap);
                 break;
             case 'mapofobject':
-                this.mapofobjectColumnType(columnList, jsonObject, map, columnMap);
+                await this.mapofobjectColumnType(columnList, jsonObject, map, columnMap);
                 break;
             case 'patternoffields':
                 this.patternoffieldsColumnType(columnList, jsonObject, map);
@@ -263,7 +265,7 @@ class NunjucksService {
                 this.defaultvalueColumnType(map, columnList, columnList.defaultValue || columnList.columnValue);
                 break;
             case 'stringlist_from_array':
-                this.stringlistFromArrayColumnType(columnList, jsonObject, map, columnMap, col);
+                await this.stringlistFromArrayColumnType(columnList, jsonObject, map, columnMap, col);
                 break;
             case 'object':
                 this.objectColumnType(map, columnList, value, col, columnMap);
@@ -390,12 +392,12 @@ class NunjucksService {
             obj[columnList.columnName] = null;
         }
     }
-    stringlistFromArrayColumnType(columnList, jsonObject, obj, columnObj, col) {
+    async stringlistFromArrayColumnType(columnList, jsonObject, obj, columnObj, col) {
         try {
             const format = columnList.format;
             const fields = columnList.columnValue.split(":");
-            const retrievedArray = jsonHandler.getUniqueList(jsonObject[fields[0]], fields[1]);
-            const valueList = JSON.parse(retrievedArray);
+            const retrievedArray = await jsonHandler.getUniqueList(jsonObject[fields[0]] || [], fields[1]);
+            const valueList = Array.isArray(retrievedArray) ? retrievedArray : JSON.parse(retrievedArray);
     
             let value;
             if (format && format === "comma_separated") {

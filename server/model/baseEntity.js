@@ -1,7 +1,7 @@
 // Importing modules
 const mongoose = require('mongoose');
-const {ObjectId} = require('mongodb');
 const { Schema } = mongoose;
+const { ObjectId } = mongoose.Types;
 
 // var objectId = new ObjectId();
 

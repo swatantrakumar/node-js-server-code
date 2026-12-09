@@ -8,16 +8,20 @@ const Config = require('../enum/config');
 
 const queryHandler = new QueryHandler();
 const commonutil = new CommonUtils();
+
+// Shared module-level caches prevent leaking connection pools across CollectionHandler instances
+const connectionCache = new Map();
+const pendingConnections = new Map();
+
 class CollectionHandler {
     constructor(){
-        this.connectionCache = {};
+        this.connectionCache = connectionCache;
     }
     
     async findDocumentById(model,id,key='',list=''){
         let user = null;        
         if(key){
-            var query = {};           
-            query[key] = id;
+            const query = { [key]: id };
             user = await model.findOne(query).select(list);                    
         }else{
             user = await model.findById(id).select(list);
@@ -82,16 +86,18 @@ class CollectionHandler {
             model = await this.getModelForNewDb(model,"central_notifier");            
         }
         const query = queryHandler.buildMongoQuery(queryCriteriaList);
-        var skipAmount = (pageNo - 1) * limit;
+        const parsedLimit = Number(limit) || 0;
+        const skipAmount = parsedLimit > 0 ? (Math.max(1, pageNo) - 1) * parsedLimit : 0;
         const sortObject = queryHandler.handleSort(orderBy);
         let list = [];
         try {
-          list = await model.find(query)
+          let cursor = model.find(query)
                         .sort(sortObject)
-                        .skip(skipAmount)
-                        .limit(limit)
-                        .select(select)
-                        .exec();
+                        .skip(skipAmount);
+          if (parsedLimit > 0) {
+              cursor = cursor.limit(parsedLimit);
+          }
+          list = await cursor.select(select).exec();
         } catch (error) {
             console.log(error);
         }
@@ -185,21 +191,44 @@ class CollectionHandler {
         }
     }   
     async getDynamicDbConnection(dbName) {
-        // Reuse the existing connection if it exists
-        if (this.connectionCache[dbName]) {
-            return this.connectionCache[dbName];
+        // Reuse the existing connection if it exists and is open/connecting
+        const existing = connectionCache.get(dbName);
+        if (existing && existing.readyState !== 0 && existing.readyState !== 3) {
+            return existing;
         }
-      
-        // Create a new connection for the specified database
-        const connection = await mongoose.createConnection(Config.MONGODB_URI, { 
-            dbName: dbName,
-            connectTimeoutMS: 50000, // Increase timeout to 30 seconds
-            serverSelectionTimeoutMS: 50000 // Increase server selection timeout 
-        });
-      
-        // Cache the connection for future use
-        this.connectionCache[dbName] = connection;
-        return connection;
+
+        if (pendingConnections.has(dbName)) {
+            return pendingConnections.get(dbName);
+        }
+
+        // Create and deduplicate a single connection per database name
+        const connectPromise = mongoose.createConnection(Config.MONGODB_URI, { 
+            dbName,
+            connectTimeoutMS: 50000,
+            serverSelectionTimeoutMS: 50000
+        }).asPromise();
+
+        pendingConnections.set(dbName, connectPromise);
+        try {
+            const connection = await connectPromise;
+            connectionCache.set(dbName, connection);
+            return connection;
+        } finally {
+            pendingConnections.delete(dbName);
+        }
+    }
+
+    static async closeAllDynamicConnections() {
+        const closeTasks = [];
+        for (const [dbName, conn] of connectionCache.entries()) {
+            closeTasks.push(
+                conn.close().catch((err) => {
+                    console.error(`Error closing dynamic DB connection ${dbName}:`, err);
+                })
+            );
+        }
+        connectionCache.clear();
+        await Promise.all(closeTasks);
     }
     
 }

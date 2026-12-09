@@ -13,5 +13,9 @@ class LoadCache {
     static startNotifier(){
         notifierController.startPolling();
     }
+
+    static stopNotifier(){
+        notifierController.stopPolling();
+    }
 }
 module.exports = LoadCache;

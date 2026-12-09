@@ -18,7 +18,7 @@ class HtmlHandler {
                     break;
             }
         }
-        emailTemplate.body = nunjucksService.getIncludedTemplateBill(emailTemplate?.body);
+        emailTemplate.body = await nunjucksService.getIncludedTemplateBill(emailTemplate?.body);
         return emailTemplate;
     }
 }

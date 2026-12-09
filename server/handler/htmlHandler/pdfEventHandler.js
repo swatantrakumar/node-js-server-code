@@ -1,6 +1,7 @@
 const CommonUtils = require("../../utils/commonUtils");
 
 const commonUtil = new CommonUtils();
+const escapeRegExp = (value) => String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 class PdfEventHandler {
     constructor() {
@@ -60,10 +61,11 @@ class PdfEventHandler {
             console.error("Invalid Date:", key);
         }
     
+        const keyRegex = new RegExp(escapeRegExp(key), 'g');
         if (date) {
-            pdfEvent.text = pdfEvent.text.replace(new RegExp(key, 'g'), this.getText(commonUtil.convertDateToStandardDateTimeWithFormat(date, pdfEvent.fieldFormat || "dd-MM-yyyy"), pdfEvent.defaultText)); // Assuming getText exists
+            pdfEvent.text = pdfEvent.text.replace(keyRegex, this.getText(commonUtil.convertDateToStandardDateTimeWithFormat(date, pdfEvent.fieldFormat || "dd-MM-yyyy"), pdfEvent.defaultText));
         } else {
-            pdfEvent.text = pdfEvent.text.replace(new RegExp(key, 'g'), this.getText("", pdfEvent.defaultText));
+            pdfEvent.text = pdfEvent.text.replace(keyRegex, this.getText("", pdfEvent.defaultText));
         }
     };
     
@@ -71,7 +73,8 @@ class PdfEventHandler {
     handleImageField = (pdfEvent, finalObject, key, value) => {
         try {
             const propValue = finalObject[value];
-            pdfEvent.url = propValue ? pdfEvent.url.replace(new RegExp(key, 'g'), propValue) : pdfEvent.url.replace(new RegExp(key, 'g'), "");
+            const keyRegex = new RegExp(escapeRegExp(key), 'g');
+            pdfEvent.url = propValue ? pdfEvent.url.replace(keyRegex, propValue) : pdfEvent.url.replace(keyRegex, "");
         } catch (error) {
             console.error("Invalid Image:", key);
         }
@@ -86,7 +89,7 @@ class PdfEventHandler {
             } else if (data) {
                 const imageData = data.toString();
                 if (imageData.length > 15) {
-                    pdfEvent.imageBytes = Base64.decode(imageData.substring(16));
+                    pdfEvent.imageBytes = Buffer.from(imageData.substring(16), 'base64');
                 }
             } else {
                 pdfEvent.enabled = false; // Assuming pdfEvent has an enabled field
@@ -109,15 +112,16 @@ class PdfEventHandler {
                 }
             }
     
-            const fieldValue = get(finalObject, value);
+            const fieldValue = this.getProperty(finalObject, value);
+            const keyRegex = new RegExp(escapeRegExp(key), 'g');
             if (pdfEvent.text) {
-                pdfEvent.text = pdfEvent.text.replace(new RegExp(key, 'g'), this.getText(fieldValue, pdfEvent.defaultText)); // Assuming getText exists
+                pdfEvent.text = pdfEvent.text.replace(keyRegex, this.getText(fieldValue, pdfEvent.defaultText));
             } else if (fieldValue) {
                 pdfEvent.text = fieldValue;
             }
         } catch (error) {
             try {
-                pdfEvent.text = pdfEvent.text.replace(new RegExp(key, 'g'), this.getText("", pdfEvent.defaultText)); // Assuming getText exists
+                pdfEvent.text = pdfEvent.text.replace(new RegExp(escapeRegExp(key), 'g'), this.getText("", pdfEvent.defaultText));
             } catch (ex) {
                 console.error("Invalid Field:", key);
             }
@@ -209,10 +213,11 @@ class PdfEventHandler {
                                                     console.error(e);
                                                 }
     
+                                                const keyRegex = new RegExp(escapeRegExp(key), 'g');
                                                 if (date) {
-                                                    cell.text = cell.text.replace(new RegExp(key, 'g'), this.getText(commonUtil.convertDateToStandardDateTimeWithFormat(date, fieldFormat || "dd-MM-yyyy"), cell.defaultText));
+                                                    cell.text = cell.text.replace(keyRegex, this.getText(commonUtil.convertDateToStandardDateTimeWithFormat(date, fieldFormat || "dd-MM-yyyy"), cell.defaultText));
                                                 } else {
-                                                    cell.text = cell.text.replace(new RegExp(key, 'g'), this.getText("", cell.defaultText));
+                                                    cell.text = cell.text.replace(keyRegex, this.getText("", cell.defaultText));
                                                 }
                                                 break;    
                                             case "image":
@@ -246,10 +251,10 @@ class PdfEventHandler {
                                                             row.enabled = false;
                                                         }
                                                     } else {
-                                                        cell.text = cell.text.replace(new RegExp(key, 'g'), this.getText(fieldValue, cell.defaultText));
+                                                        cell.text = cell.text.replace(new RegExp(escapeRegExp(key), 'g'), this.getText(fieldValue, cell.defaultText));
                                                     }
                                                 } catch (e) {
-                                                    cell.text = cell.text.replace(new RegExp(key, 'g'), this.getText("", cell.defaultText));
+                                                    cell.text = cell.text.replace(new RegExp(escapeRegExp(key), 'g'), this.getText("", cell.defaultText));
                                                     console.error(e);
                                                 }
                                                 break;
